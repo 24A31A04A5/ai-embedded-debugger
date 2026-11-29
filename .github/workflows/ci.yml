@@ -8,7 +8,7 @@ on:
 
 jobs:
   frontend:
-    name: Frontend lint and typecheck
+    name: Frontend lint, typecheck, and security audit
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -31,8 +31,15 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      - name: Build
+        run: pnpm build
+
+      - name: NPM Audit (production dependencies only)
+        run: pnpm audit --prod --audit-level=high
+        continue-on-error: true
+
   api:
-    name: Python lint and typecheck
+    name: Python lint, typecheck, tests, and security audit
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -58,6 +65,19 @@ jobs:
 
       - name: Pytest
         run: pytest apps/api/tests -v
+
+      - name: pip-audit (security scan for Python dependencies)
+        run: |
+          pip install pip-audit
+          pip-audit --desc --format=json --output=pip-audit-report.json || true
+        continue-on-error: true
+
+      - name: Upload pip-audit report
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pip-audit-report
+          path: pip-audit-report.json
 
   migrations:
     name: Validate Alembic migration chain
@@ -94,3 +114,29 @@ jobs:
 
       - name: Downgrade migrations
         run: alembic -c db/alembic.ini downgrade base
+
+  security:
+    name: Security scanning (SAST and dependency review)
+    runs-on: ubuntu-latest
+    permissions:
+      security-events: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Trivy vulnerability scanner (filesystem)
+        uses: aquasecurity/trivy-action@master
+        with:
+          scan-type: 'fs'
+          scan-ref: '.'
+          format: 'sarif'
+          output: 'trivy-results.sarif'
+          severity: 'HIGH,CRITICAL'
+          exit-code: '0'
+
+      - name: Upload Trivy results to GitHub Security
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: 'trivy-results.sarif'
+          category: trivy

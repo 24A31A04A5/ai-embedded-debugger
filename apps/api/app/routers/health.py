@@ -25,10 +25,10 @@ class HealthResponse(BaseModel):
 
 
 class ReadinessResponse(BaseModel):
-    """Readiness probe result for deployment orchestrators."""
+    """Readiness probe response for Kubernetes."""
 
     status: Literal["ready", "unready"]
-    checks: dict[str, DatabaseCheck]
+    checks: dict[str, dict]
 
 
 @router.get("/health", response_model=HealthResponse)
@@ -47,18 +47,33 @@ def health_check() -> HealthResponse:
 
 
 @router.get("/ready", response_model=ReadinessResponse)
-def readiness_check(response: Response) -> ReadinessResponse:
-    """Readiness probe verifying critical dependency (database) connectivity."""
+def readiness_check():
+    """Readiness probe - returns 200 if the application is ready to serve traffic.
+
+    Checks:
+    - Database connectivity
+
+    Returns 503 if any check fails. This endpoint is designed for Kubernetes
+    readiness probes and should not expose internal details on failure.
+    """
     database_reachable = probe_database()
+    database_check = DatabaseCheck(
+        status="ok" if database_reachable else "error",
+        reachable=database_reachable,
+    )
+
     if not database_reachable:
-        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+        # Return 503 with error status directly to avoid HTTPException wrapping
+        return Response(
+            content=ReadinessResponse(
+                status="unready",
+                checks={"database": database_check.model_dump()},
+            ).model_dump_json(),
+            media_type="application/json",
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
 
     return ReadinessResponse(
-        status="ready" if database_reachable else "unready",
-        checks={
-            "database": DatabaseCheck(
-                status="ok" if database_reachable else "error",
-                reachable=database_reachable,
-            )
-        },
+        status="ready",
+        checks={"database": database_check.model_dump()},
     )

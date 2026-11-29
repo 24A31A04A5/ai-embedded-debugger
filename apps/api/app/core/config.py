@@ -87,6 +87,11 @@ class Settings(BaseSettings):
     database_max_overflow: int = 10
     database_pool_recycle: int = 300
 
+    # Feature Flags (Phase 12)
+    enable_web_serial_simulation: bool = False
+    enable_mock_ai_responses: bool = False
+    enable_rag_mock: bool = False
+
     @field_validator("database_url", mode="before")
     @classmethod
     def normalize_database_url(cls, v: Any) -> Any:

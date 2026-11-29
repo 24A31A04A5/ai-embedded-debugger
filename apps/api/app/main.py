@@ -19,7 +19,7 @@ from app.core.correlation import RequestCorrelationMiddleware
 from app.core.error_monitoring import get_error_tracker
 from app.core.logging import get_request_id, setup_logging
 from app.core.security import sanitize_secrets
-from app.routers import analytics, debug, documents, feedback, files, health, projects, sessions
+from app.routers import analytics, debug, documents, feedback, files, health, projects, readiness, sessions
 
 API_VERSION = "0.1.0"
 
@@ -153,6 +153,7 @@ app.include_router(health.router)
 
 # Versioned API endpoints
 app.include_router(health.router, prefix="/v1")
+app.include_router(readiness.router, prefix="/v1")
 app.include_router(projects.router, prefix="/v1")
 app.include_router(files.router, prefix="/v1")
 app.include_router(documents.router, prefix="/v1")

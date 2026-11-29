@@ -8,10 +8,10 @@ A software-only AI engineering assistant for embedded developers. Helps diagnose
 
 ```
 apps/
-  web/          # Next.js frontend (Phase 1)
-  api/          # FastAPI backend (Phase 0 Step 2+)
-db/             # Alembic migrations and schema
-docs/           # Architecture decisions and product docs
+  web/          # Next.js 15 frontend with Clerk auth, Monaco Editor
+  api/          # FastAPI backend with AI orchestration, RAG, hybrid retrieval
+db/             # Alembic migrations and schema (PostgreSQL + pgvector)
+docs/           # Architecture decisions, product docs, production checklist
 infra/          # CI workflows and deployment config
 tests/          # E2E and AI evaluation harness
 scripts/        # Developer utility scripts
@@ -22,9 +22,9 @@ scripts/        # Developer utility scripts
 - **Node.js** 20+
 - **pnpm** 9+
 - **Python** 3.12+
-- **Neon PostgreSQL** account ([neon.tech](https://neon.tech)) — no Docker required
+- **PostgreSQL with pgvector** (Neon, Supabase, or self-hosted)
 
-## Quick Start (Phase 0)
+## Quick Start
 
 ### 1. Clone and configure environment
 
@@ -32,7 +32,13 @@ scripts/        # Developer utility scripts
 cp .env.example .env
 ```
 
-Edit `.env` and set `DATABASE_URL` to your Neon PostgreSQL connection string. See [`apps/api/README.md`](apps/api/README.md) for detailed setup.
+Edit `.env` and set:
+- `DATABASE_URL` - PostgreSQL connection string with pgvector
+- `CLERK_SECRET_KEY` - Clerk backend API key
+- `GEMINI_API_KEY` - Google Gemini API key
+- `CORS_ORIGINS` - Frontend URL (e.g., `http://localhost:3000`)
+
+See [`apps/api/README.md`](apps/api/README.md) for detailed setup.
 
 ### 2. Install frontend tooling
 
@@ -40,6 +46,7 @@ Edit `.env` and set `DATABASE_URL` to your Neon PostgreSQL connection string. Se
 pnpm install
 pnpm lint
 pnpm typecheck
+pnpm build
 ```
 
 ### 3. Install Python tooling
@@ -71,18 +78,77 @@ alembic -c db/alembic.ini upgrade head
 uvicorn app.main:app --app-dir apps/api --reload --host 127.0.0.1 --port 8000
 ```
 
+### 6. Run the frontend
+
+```bash
+cd apps/web && pnpm dev
+```
+
 ## Development Status
 
 | Phase | Status | Description |
 |-------|--------|-------------|
-| Phase 0 Step 1 | **Complete** | Repo scaffold, CI, initial schema |
-| Phase 0 Step 2 | **Complete** | FastAPI skeleton + health check |
-| Phase 1 | Planned | Auth, projects, Next.js app |
-| Phase 3 | Planned | AI debugging core |
+| Phase 0 | **Complete** | Repo scaffold, CI, FastAPI skeleton, health checks, DB schema |
+| Phase 1 | **Complete** | Clerk auth, projects, Next.js app, project dashboard |
+| Phase 2 | **Complete** | File upload, code/log input, basic AI debugging |
+| Phase 3 | **Complete** | Structured diagnosis, patches, history, feedback |
+| Phase 4 | **Complete** | PDF/datasheet ingestion, vector retrieval, grounded answers |
+| Phase 5 | **Complete** | Technical ranking, register/pinout/spec chunk boosting |
+| Phase 6 | **Complete** | Security hardening, rate limiting, secret redaction, production config |
+| Phase 7 | **Complete** | Web Serial API, ESP32 simulation framework |
+| Phase 8 | **Complete** | Hybrid retrieval (BM25 + vector with RRF), streaming SSE |
+| Phase 9 | **Complete** | Monaco Editor, AI diff preview, apply fix with safety validation, undo |
+| Phase 10 | **Complete** | Web Serial + ESP32 simulation (hardware testing pending) |
+| Phase 11 | **Complete** | Streaming, hybrid retrieval, reranking |
+| **Phase 12** | **In Progress** | Security, CI/CD, production readiness, documentation |
 
 ## Architecture
 
 See [`docs/architecture/ADR-001-monorepo.md`](docs/architecture/ADR-001-monorepo.md) for technology decisions and rationale.
+
+## Key Features Implemented
+
+### Backend (FastAPI)
+- **Authentication**: Clerk JWT verification with project-scoped authorization
+- **Project Management**: CRUD with ownership enforcement
+- **File Storage**: Local (dev) + S3 (prod) with path traversal protection
+- **AI Debugging**: Structured context assembly with budgets, Gemini integration
+- **RAG Pipeline**: PDF ingestion, chunking, pgvector embeddings, hybrid search (BM25 + vector with RRF)
+- **Streaming**: SSE with timeout, heartbeat, client disconnect handling
+- **Security**: Rate limiting, secret redaction, input sanitization, security headers
+- **Observability**: Request correlation IDs, structured logging, error tracking, analytics
+- **Health/Readiness**: Liveness and readiness probes for Kubernetes
+
+### Frontend (Next.js 15)
+- **Authentication**: Clerk middleware protecting `/workspace/*` routes
+- **Code Editor**: Monaco Editor with syntax highlighting, diff preview
+- **AI Integration**: Streaming responses, structured diagnosis display
+- **Serial Monitor**: Web Serial API with ESP32 simulation mode
+- **Diff/Preview**: Side-by-side diff with accept/reject/undo
+
+## Feature Flags (Environment Variables)
+
+| Flag | Default | Description |
+|------|---------|-------------|
+| `ENABLE_WEB_SERIAL_SIMULATION` | `false` | Enable simulated ESP32 serial output for development |
+| `ENABLE_MOCK_AI_RESPONSES` | `false` | Return mock AI responses (dev only, saves API costs) |
+| `ENABLE_RAG_MOCK` | `false` | Mock document retrieval for testing |
+
+> **Important**: Feature flags default to `false` for production safety. Simulated results are **always clearly labeled** in the UI (e.g., "Simulated" badge on serial monitor). Never enable mock/simulation flags in production.
+
+## Production Deployment
+
+See [`docs/PRODUCTION_READINESS_CHECKLIST.md`](docs/PRODUCTION_READINESS_CHECKLIST.md) for the complete production readiness checklist.
+
+Key production requirements:
+- `APP_ENV=production`
+- `CLERK_SECRET_KEY` configured
+- `GEMINI_API_KEY` configured
+- `CORS_ORIGINS` set to production frontend URL(s)
+- `EXPOSE_ERROR_DETAILS=false`
+- `STORAGE_BACKEND=s3` with valid S3 credentials
+- Database connection pool tuned for load
+- CI/CD pipeline passing (lint, typecheck, tests, security scans)
 
 ## License
 

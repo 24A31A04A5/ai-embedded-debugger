@@ -304,6 +304,7 @@ class TestStreamingHeartbeat:
                             rate_limit_enabled=False,
                             stream_timeout_seconds=30,
                             stream_heartbeat_seconds=0.1,  # 100ms heartbeat interval
+                            enable_mock_ai_responses=False,
                         )
 
                         async def mock_generator():

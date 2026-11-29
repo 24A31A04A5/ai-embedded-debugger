@@ -38,6 +38,7 @@ def analyze_project_debug_info(
     storage: Annotated[BaseStorageService, Depends(get_storage_service)] = None,  # type: ignore[assignment]
 ) -> DebugResponse:
     """Assemble debugging context from files/inputs and analyze with AI."""
+    settings = get_settings()
     context_service = ContextAssemblyService(db=db, storage=storage)
     retrieval_service = DocumentRetrievalService(db=db)
 
@@ -72,7 +73,12 @@ def analyze_project_debug_info(
     )
 
     try:
-        diagnosis = analyze_debugging_context(assembled_context)
+        # Check feature flag for mock AI responses (dev only)
+        if settings.enable_mock_ai_responses:
+            from app.ai.mock_responses import get_mock_diagnosis
+            diagnosis = get_mock_diagnosis(assembled_context)
+        else:
+            diagnosis = analyze_debugging_context(assembled_context)
         latency_ms = int((time.perf_counter() - start_time) * 1000)
         AnalyticsService.track_event(
             db,
@@ -85,6 +91,7 @@ def analyze_project_debug_info(
             metadata={
                 "confidence_level": diagnosis.confidence_level,
                 "code_issues_count": len(diagnosis.code_issues or []),
+                "mock_response": settings.enable_mock_ai_responses,
             },
         )
         return diagnosis
@@ -161,24 +168,37 @@ async def analyze_project_debug_info_stream(
         last_heartbeat = time.perf_counter()
 
         try:
-            # Stream AI chunks directly
-            stream = analyze_debugging_context_stream(assembled_context)
-            async for chunk in stream:
-                # Check for timeout
-                elapsed = time.perf_counter() - start_time
-                if elapsed > stream_timeout:
-                    yield "event: timeout\ndata: {\"error\": \"Stream timeout reached\", \"timeout_seconds\": " + str(stream_timeout) + "}\n\n"
-                    break
+            # Check feature flag for mock AI responses (dev only)
+            if settings.enable_mock_ai_responses:
+                from app.ai.mock_responses import get_mock_diagnosis
+                mock_diagnosis = get_mock_diagnosis(assembled_context)
+                # Convert mock diagnosis to streaming chunks
+                import json as json_module
+                mock_text = json_module.dumps(mock_diagnosis.model_dump(), indent=2)
+                # Yield in chunks to simulate streaming
+                chunk_size = 100
+                for i in range(0, len(mock_text), chunk_size):
+                    yield f"data: {json_module.dumps({'text': mock_text[i:i+chunk_size]})}\n\n"
+                    await asyncio.sleep(0.05)  # Simulate streaming delay
+            else:
+                # Stream AI chunks directly
+                stream = analyze_debugging_context_stream(assembled_context)
+                async for chunk in stream:
+                    # Check for timeout
+                    elapsed = time.perf_counter() - start_time
+                    if elapsed > stream_timeout:
+                        yield "event: timeout\ndata: {\"error\": \"Stream timeout reached\", \"timeout_seconds\": " + str(stream_timeout) + "}\n\n"
+                        break
 
-                # Check heartbeat interval
-                now = time.perf_counter()
-                if now - last_heartbeat >= heartbeat_interval:
-                    yield ": heartbeat\n\n"
-                    last_heartbeat = now
+                    # Check heartbeat interval
+                    now = time.perf_counter()
+                    if now - last_heartbeat >= heartbeat_interval:
+                        yield ": heartbeat\n\n"
+                        last_heartbeat = now
 
-                chunks_sent += 1
-                # Wrap chunk in proper JSON structure with 'text' field
-                yield f"data: {json.dumps({'text': chunk})}\n\n"
+                    chunks_sent += 1
+                    # Wrap chunk in proper JSON structure with 'text' field
+                    yield f"data: {json.dumps({'text': chunk})}\n\n"
 
         except asyncio.CancelledError:
             error_message = "Stream cancelled"
