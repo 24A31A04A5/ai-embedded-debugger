@@ -96,11 +96,16 @@ cd apps/web && pnpm dev
 | Phase 5 | **Complete** | Technical ranking, register/pinout/spec chunk boosting |
 | Phase 6 | **Complete** | Security hardening, rate limiting, secret redaction, production config |
 | Phase 7 | **Complete** | Web Serial API, ESP32 simulation framework |
-| Phase 8 | **Complete** | Hybrid retrieval (BM25 + vector with RRF), streaming SSE |
-| Phase 9 | **Complete** | Monaco Editor, AI diff preview, apply fix with safety validation, undo |
+| Phase 8B | **Complete** | Hybrid retrieval (BM25 + vector with RRF), streaming SSE |
+| Phase 9.1 | **Complete** | Monaco Editor integration |
+| Phase 9.2 | **Complete** | AI diff preview |
+| Phase 9.3 | **Complete** | AI Apply Fix with safety validation |
+| Phase 9.4 | **Complete** | Safe undo/redo/revert with per-file history |
+| Phase 9.5 | **Complete** | Patch Export for version control |
 | Phase 10 | **Complete** | Web Serial + ESP32 simulation (hardware testing pending) |
 | Phase 11 | **Complete** | Streaming, hybrid retrieval, reranking |
-| **Phase 12** | **In Progress** | Security, CI/CD, production readiness, documentation |
+| Phase 12 | **Complete** | Security review, CI/CD, production readiness, documentation |
+| Phase 13 | **Complete** | Final evaluation, demo guide, viva preparation |
 
 ## Architecture
 

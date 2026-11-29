@@ -148,7 +148,7 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> Respo
     )
 
 
-# Root probe endpoints for deployment orchestrators
+# Root probe endpoints for deployment orchestrators (Kubernetes liveness)
 app.include_router(health.router)
 
 # Versioned API endpoints
