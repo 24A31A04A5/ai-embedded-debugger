@@ -32,7 +32,6 @@ const LANGUAGE_MAP: Record<string, string> = {
 
 // Monaco editor options optimized for embedded debugging
 const MONACO_OPTIONS: Omit<Record<string, unknown>, "wrapLines" | "wordWrapStrategy" | "placeholder"> = {
-  theme: "vs-dark",
   fontSize: 13,
   fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace",
   lineHeight: 24,
@@ -112,14 +111,6 @@ export function CodeEditor({
     return resolvedTheme === "dark" ? "vs-dark" : "light";
   };
 
-  // Apply theme changes using updateOptions
-  useEffect(() => {
-    if (editorRef.current) {
-      const theme = resolvedTheme === "dark" ? "vs-dark" : "light";
-      (editorRef.current as unknown as { updateOptions: (options: { theme?: string }) => void }).updateOptions({ theme });
-    }
-  }, [resolvedTheme]);
-
   // Handle value prop changes
   useEffect(() => {
     if (editorRef.current && value !== undefined) {
@@ -133,16 +124,16 @@ export function CodeEditor({
   // SSR fallback - renders a simple terminal-style view before Monaco loads
   if (!mounted) {
     return (
-      <div className="relative flex-1 w-full min-h-0 overflow-hidden bg-[oklch(0.0a_0.015_260)] font-mono text-[13px] leading-6">
+      <div className="relative flex-1 w-full min-h-0 overflow-hidden bg-background font-mono text-[13px] leading-6">
         <div className="absolute inset-0 flex min-h-0 overflow-hidden">
           <div
             aria-hidden="true"
-            className="h-full shrink-0 overflow-hidden border-r border-border/30 bg-[oklch(0.09_0.015_260)] px-3 py-4 text-right text-[11px] leading-6 tracking-tight text-muted-foreground/45 select-none"
+            className="h-full shrink-0 overflow-hidden border-r border-border/60 bg-muted/40 px-3 py-4 text-right text-[11px] leading-6 tracking-tight text-muted-foreground/45 select-none"
             style={{ fontFamily: "var(--font-geist-mono)" }}
           />
           <div className="relative min-w-0 flex-1 overflow-hidden p-3">
             <pre
-              className="w-full h-full resize-none bg-transparent text-transparent caret-[var(--foreground)] selection:bg-[var(--accent-purple)]/25 selection:text-transparent placeholder:text-muted-foreground/30 font-mono text-[13px] leading-6 tracking-normal tab-size-2 outline-none whitespace-pre-wrap"
+              className="w-full h-full resize-none bg-transparent text-transparent caret-[var(--foreground)] selection:bg-[var(--foreground)]/25 selection:text-transparent placeholder:text-muted-foreground/30 font-mono text-[13px] leading-6 tracking-normal tab-size-2 outline-none whitespace-pre-wrap"
               style={{
                 fontFamily: "var(--font-geist-mono)",
                 fontSize: "13px",
@@ -162,16 +153,16 @@ export function CodeEditor({
   const editorOptions = {
     ...MONACO_OPTIONS,
     fontFamily: getFontFamily(),
-    theme: getMonacoTheme(),
     wordWrap: "on" as const,
     placeholder,
   };
 
   return (
-    <div className="relative flex-1 w-full min-h-0 overflow-hidden bg-[oklch(0.10_0.015_260)] font-mono text-[13px] leading-6">
+    <div className="relative flex-1 w-full min-h-0 overflow-hidden bg-background font-mono text-[13px] leading-6">
       <MonacoEditor
         height="100%"
         width="100%"
+        theme={getMonacoTheme()}
         value={value ?? ""}
         language={LANGUAGE_MAP[language] || "plaintext"}
         beforeMount={(monaco) => {

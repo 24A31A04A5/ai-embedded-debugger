@@ -9,13 +9,11 @@ import {
   ChevronDown,
   ChevronUp,
   Code2,
-  Cpu,
   Eye,
   FileSearch,
   FileTerminal,
   Lightbulb,
   RotateCcw,
-  Sparkles,
   Terminal,
   ThumbsDown,
   ThumbsUp,
@@ -40,6 +38,7 @@ import { EvidencePanel } from "./EvidencePanel";
 import { AIRetrievalBadge } from "./AIRetrievalBadge";
 import { AIResponseSkeleton } from "./AIResponseSkeleton";
 import { CodeDiffPreview } from "@/components/workspace/CodeDiffPreview";
+import { AIActivityVisualizer } from "./AIActivityVisualizer";
 import type { UseDiffPreviewStateReturn } from "./diff-types";
 import { useDiffPreviewState } from "./diff-types";
 
@@ -215,16 +214,23 @@ export function AIAnalysisPanel({
   return (
     <div className="flex flex-1 flex-col overflow-hidden border-t border-border/60 lg:border-t-0 lg:border-l bg-background">
       {/* Panel Top Control Header */}
-      <div className="flex items-center justify-between border-b border-border/40 bg-[oklch(0.13_0.015_260/0.85)] backdrop-blur-xl px-4 py-2.5 shrink-0">
-        <div className="flex items-center gap-2">
-          <div className="flex h-6 w-6 items-center justify-center rounded-md bg-gradient-to-br from-[var(--accent-purple)] to-[var(--accent-indigo)] text-white shadow-sm shadow-[var(--accent-purple)]/20">
-            <Sparkles className="h-3.5 w-3.5" />
-          </div>
+      <div className="flex items-center justify-between border-b border-border/60 bg-background/90 backdrop-blur-xl px-4 py-2.5 shrink-0">
+        <div className="flex items-center gap-2.5">
+          <AIActivityVisualizer
+            state={
+              effectiveError ? "error" :
+              effectiveIsAnalyzing ? "analyzing" :
+              isStreaming ? "streaming" :
+              effectiveDiagnosis ? "completed" : "idle"
+            }
+            size={28}
+            showBadge={false}
+          />
           <span className="text-xs font-semibold tracking-tight text-foreground flex items-center gap-1.5">
             <span>AI Diagnostic Intelligence</span>
           </span>
           {effectiveDiagnosis?.confidence_level && (
-            <span className="hidden sm:inline-block rounded bg-[var(--accent-purple)]/10 px-1.5 py-0.5 text-[9px] font-mono font-medium text-[var(--accent-purple)] border border-[var(--accent-purple)]/20 uppercase">
+            <span className="hidden rounded border border-border bg-muted px-1.5 py-0.5 text-[9px] font-mono font-medium uppercase text-muted-foreground sm:inline-block">
               {effectiveDiagnosis.confidence_level} Confidence
             </span>
           )}
@@ -266,9 +272,14 @@ export function AIAnalysisPanel({
       <div className="flex-1 overflow-y-auto">
         {/* Streaming indicator */}
         {isStreaming && (
-          <div className="flex items-center justify-center gap-2 px-4 py-2 border-b border-border/40 bg-[var(--accent-purple)]/5">
-            <div className="flex h-5 w-5 animate-spin rounded-full border-2 border-[var(--accent-purple)] border-t-transparent" />
-            <span className="text-xs text-[var(--accent-purple)] font-medium">Streaming diagnosis...</span>
+          <div className="flex items-center justify-center gap-2 border-b border-border/40 bg-muted/40 px-4 py-2">
+            <AIActivityVisualizer
+              state="streaming"
+              size={20}
+              showBadge={false}
+              progress={Math.min(100, (streamAccumulated.length % 100))}
+            />
+            <span className="text-xs font-medium text-foreground">Streaming diagnosis...</span>
             {streamAccumulated && (
               <span className="text-[10px] text-muted-foreground font-mono">
                 {streamAccumulated.length} chars received
@@ -309,11 +320,14 @@ export function AIAnalysisPanel({
         )}
 
         {/* Empty state */}
-        {!isAnalyzing && !error && !diagnosis && (
+        {!effectiveIsAnalyzing && !effectiveError && !effectiveDiagnosis && (
           <div className="flex h-full flex-col items-center justify-center gap-4 px-6 py-12 text-center">
-            <div className="flex h-16 w-16 items-center justify-center rounded-2xl border border-[var(--accent-purple)]/30 bg-[var(--accent-purple)]/10 text-[var(--accent-purple)] shadow-[0_0_20px_oklch(0.60_0.22_290/0.15)]">
-              <Cpu className="h-7 w-7" />
-            </div>
+            <AIActivityVisualizer
+              state="idle"
+              size={88}
+              showBadge={false}
+              label="Ready"
+            />
 
             <div className="max-w-xs space-y-1.5">
               <h3 className="text-sm font-semibold font-display text-foreground">
@@ -321,7 +335,7 @@ export function AIAnalysisPanel({
               </h3>
               <p className="text-xs leading-relaxed text-muted-foreground">
                 Click{" "}
-                <span className="font-semibold text-[var(--accent-purple)]">
+                <span className="font-semibold text-foreground">
                   &quot;Analyze with AI&quot;
                 </span>{" "}
                 to correlate compiler error cascades, UART panic logs, and MCU register maps.
@@ -348,9 +362,9 @@ export function AIAnalysisPanel({
               ].map((feat, i) => (
                 <div
                   key={i}
-                  className="flex items-center gap-3 p-2.5 rounded-xl border border-border/40 bg-card/50 backdrop-blur-sm transition-all duration-200 hover:border-[var(--accent-purple)]/40 hover:bg-card/80"
+                  className="flex items-center gap-3 rounded-xl border border-border/50 bg-card/60 p-2.5 transition-colors duration-200 hover:border-border hover:bg-card"
                 >
-                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-purple)]/10 border border-[var(--accent-purple)]/20 text-[var(--accent-purple)]">
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-border bg-muted text-foreground">
                     <feat.icon className="h-3.5 w-3.5" />
                   </div>
                   <div className="min-w-0 flex-1">

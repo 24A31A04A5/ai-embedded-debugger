@@ -587,6 +587,7 @@ export class MockSerialConnectionImpl implements MockSerialConnection {
     };
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   async connect(_config?: SerialConnectionConfig): Promise<void> {
     this.state.isListening = true;
     this.mockStream.start();
@@ -608,6 +609,7 @@ export class MockSerialConnectionImpl implements MockSerialConnection {
     }
   }
 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
   async write(_data: string | Uint8Array): Promise<void> {
     // Mock doesn't support write
   }

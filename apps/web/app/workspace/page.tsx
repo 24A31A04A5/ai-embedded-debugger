@@ -1,6 +1,10 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+// Force dynamic rendering - this page fetches live data from API and uses Clerk auth
+export const dynamic = "force-dynamic";
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ImperativePanelHandle } from "react-resizable-panels";
 import { AlertCircle, CheckCircle2, FolderOpen, Plus, RotateCcw, Wrench, X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -10,6 +14,11 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet";
+import {
+  ResizableHandle,
+  ResizablePanel,
+  ResizablePanelGroup,
+} from "@/components/ui/resizable";
 import {
   useApiClient,
   type ProjectFileMetadata,
@@ -23,8 +32,15 @@ import {
   DiagnosticTabs,
   CodeDiffPreview,
   type Project,
+  type DiagnosticTab,
 } from "@/components/workspace";
+import {
+  PremiumNav,
+  type WorkspaceNavTarget,
+} from "@/components/navigation/PremiumNav";
+import { CreateProjectDialog } from "@/components/workspace/CreateProjectDialog";
 import { AIAnalysisPanel, type DiagnosisResult } from "@/components/ai";
+import { VoiceModeDialog } from "@/components/ai/VoiceModeDialog";
 import { useCodeHistory } from "@/components/ai/diff-types";
 import { computeSimpleHash } from "@/lib/hash-utils";
 import { generateUnifiedDiff, formatUnifiedDiff } from "@/lib/diff-utils";
@@ -53,8 +69,8 @@ function Toast({
     <div
       className={`fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 z-50 flex items-center gap-2 rounded-xl border px-4 py-3 text-sm shadow-xl backdrop-blur-xl sm:max-w-md animate-in slide-in-from-bottom-4 ${
         type === "success"
-          ? "border-[var(--color-emerald)]/40 bg-[oklch(0.16_0.02_270/0.9)] text-[var(--color-emerald)]"
-          : "border-[var(--color-error-red)]/40 bg-[oklch(0.16_0.02_270/0.9)] text-[var(--color-error-red)]"
+          ? "border-[var(--color-emerald)]/40 bg-popover/90 text-[var(--color-emerald)]"
+          : "border-[var(--color-error-red)]/40 bg-popover/90 text-[var(--color-error-red)]"
       }`}
     >
       {type === "success" ? (
@@ -84,9 +100,16 @@ export default function WorkspacePage() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [isDiagnosticsCollapsed, setIsDiagnosticsCollapsed] = useState(false);
+  const [isWideLayout, setIsWideLayout] = useState(false);
+  const [activeNavTarget, setActiveNavTarget] =
+    useState<WorkspaceNavTarget>("workspace");
+  const [diagnosticTab, setDiagnosticTab] =
+    useState<DiagnosticTab>("compiler");
+  const [voiceModeOpen, setVoiceModeOpen] = useState(false);
 
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
+  const [createProjectDialogOpen, setCreateProjectDialogOpen] = useState(false);
 
   // Active Project Content State
   const [compilerOutput, setCompilerOutput] = useState("");
@@ -112,6 +135,10 @@ export default function WorkspacePage() {
   const [userDismissedDiff, setUserDismissedDiff] = useState(false);
   // Track the source filename for the current diff suggestion (detects staleness)
   const [diffSourceFileName, setDiffSourceFileName] = useState<string | null>(null);
+  const originalCodeRef = useRef("");
+  const applyFixActionRef = useRef<(() => void) | null>(null);
+  const [hasGuardedApplyAction, setHasGuardedApplyAction] = useState(false);
+  const diagnosticsPanelRef = useRef<ImperativePanelHandle | null>(null);
 
   // Toast
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null);
@@ -121,6 +148,24 @@ export default function WorkspacePage() {
   );
 
   const api = useApiClient();
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia("(min-width: 1024px)");
+    const updateLayout = () => setIsWideLayout(mediaQuery.matches);
+    updateLayout();
+    mediaQuery.addEventListener("change", updateLayout);
+    return () => mediaQuery.removeEventListener("change", updateLayout);
+  }, []);
+
+  useEffect(() => {
+    const panel = diagnosticsPanelRef.current;
+    if (!panel) return;
+    if (isDiagnosticsCollapsed) {
+      panel.collapse();
+    } else {
+      panel.expand();
+    }
+  }, [diagnosticsPanelRef, isDiagnosticsCollapsed]);
 
   // Per-file code history using useCodeHistory hook
   // Always call the hook, but only use it when activeFileName is set
@@ -155,6 +200,46 @@ export default function WorkspacePage() {
   }, [api]);
 
   const activeProject = projects.find((p) => p.active);
+
+  const handleWorkspaceNavigate = useCallback(
+    (target: WorkspaceNavTarget) => {
+      if (target === "history") {
+        setActiveNavTarget(target);
+        setMobileSidebarOpen(true);
+        return;
+      }
+
+      if (!activeProject) {
+        if (target === "workspace") {
+          setCreateProjectDialogOpen(true);
+        } else {
+          showToast("Select or create a project first.", "error");
+        }
+        return;
+      }
+
+      setActiveNavTarget(target);
+      if (target === "compiler" || target === "serial") {
+        setDiagnosticTab(target === "compiler" ? "compiler" : "monitor");
+        setIsDiagnosticsCollapsed(false);
+        return;
+      }
+
+      requestAnimationFrame(() => {
+        document
+          .querySelector<HTMLTextAreaElement>(
+            "#workspace-code-editor textarea.inputarea"
+          )
+          ?.focus({ preventScroll: true });
+      });
+    },
+    [activeProject, showToast]
+  );
+
+  const handleDiagnosticTabChange = useCallback((tab: DiagnosticTab) => {
+    setDiagnosticTab(tab);
+    setActiveNavTarget(tab === "compiler" ? "compiler" : "serial");
+  }, []);
 
   // Load files and sessions when active project changes
   useEffect(() => {
@@ -194,22 +279,19 @@ export default function WorkspacePage() {
   }, [activeProject, api]);
 
   // Project Actions
-  const handleCreateProject = async () => {
-    try {
-      const name = `Project ${projects.length + 1}`;
-      const newProject = await api.createProject(name, "Embedded debug project");
-      const updatedProjects = projects.map((p) => ({ ...p, active: false }));
-      newProject.active = true;
-      setProjects([newProject, ...updatedProjects]);
-      showToast(`Created ${name}`, "success");
-    } catch (e) {
-      console.error("Failed to create project", e);
-      showToast("Failed to create project", "error");
-    }
+  const handleCreateProject = async (name: string, description?: string) => {
+    const newProject = await api.createProject(name, description);
+    setProjects((currentProjects) => [
+      { ...newProject, active: true },
+      ...currentProjects.map((project) => ({ ...project, active: false })),
+    ]);
+    setActiveNavTarget("workspace");
+    showToast(`Created ${newProject.name}`, "success");
   };
 
   const handleSelectProject = (id: string) => {
     setProjects(projects.map((p) => ({ ...p, active: p.id === id })));
+    setActiveNavTarget("workspace");
   };
 
   // Upload handler
@@ -243,9 +325,11 @@ export default function WorkspacePage() {
         const { metadata, content } = result;
 
         if (metadata.file_type === "code") {
+            setActiveNavTarget("editor");
           // Set active file name - this will trigger the history hook
           setActiveFileName(metadata.filename);
           // Update history with the loaded content
+          originalCodeRef.current = content;
           if (firmwareHistory) {
             firmwareHistory.setCode(content, "manual_edit", { isAIFix: false });
           }
@@ -256,8 +340,12 @@ export default function WorkspacePage() {
             );
           if (looksLikeCompiler) {
             setCompilerOutput(content);
+            setDiagnosticTab("compiler");
+            setActiveNavTarget("compiler");
           } else {
             setSerialLogs(content);
+            setDiagnosticTab("serial");
+            setActiveNavTarget("serial");
           }
         }
       } catch (e) {
@@ -340,6 +428,7 @@ export default function WorkspacePage() {
     async (sessionId: string) => {
       if (!activeProject) return;
       setActiveSessionId(sessionId);
+      setActiveNavTarget("editor");
       setDiagnosis(null);
       setAnalysisError(null);
       setFeedback(null);
@@ -370,8 +459,18 @@ export default function WorkspacePage() {
           setActiveFileName("main.c");
           // Load code into history when selecting from saved session
           const loadedCode = getSection("firmware_code");
-          setCompilerOutput(getSection("compiler_output"));
-          setSerialLogs(getSection("serial_logs"));
+          const loadedCompilerOutput = getSection("compiler_output");
+          const loadedSerialLogs = getSection("serial_logs");
+          setCompilerOutput(loadedCompilerOutput);
+          setSerialLogs(loadedSerialLogs);
+          if (loadedCompilerOutput) {
+            setDiagnosticTab("compiler");
+            setActiveNavTarget("compiler");
+          } else if (loadedSerialLogs) {
+            setDiagnosticTab("serial");
+            setActiveNavTarget("serial");
+          }
+          originalCodeRef.current = loadedCode;
           // Use a ref to track that we're loading from session
           if (firmwareHistory) {
             firmwareHistory.setCode(loadedCode, "manual_edit", { isAIFix: false });
@@ -520,7 +619,7 @@ export default function WorkspacePage() {
   }, [diagnosis, diffSourceFileNameForData]);
 
   // Derived state for diff preview
-  const showSidePanel = Boolean(activeProject && diagnosis);
+  const showSidePanel = Boolean(activeProject && isWideLayout);
   // Show inline diff only for full-file replacements AND only when not in preview mode AND user hasn't dismissed
   const showInlineDiff = diffData?.isFullFileReplacement && !showDiffPreview && !userDismissedDiff;
 
@@ -546,6 +645,18 @@ export default function WorkspacePage() {
     setShowDiffPreview(false);
     setUserDismissedDiff(true);
   };
+
+  const handlePreviewFix = useCallback(() => {
+    if (!diffData) return;
+    setDiffSourceFileName(activeFileName ?? null);
+    setUserDismissedDiff(false);
+    setShowDiffPreview(true);
+  }, [activeFileName, diffData]);
+
+  const registerApplyFixAction = useCallback((handler: (() => void) | null) => {
+    applyFixActionRef.current = handler;
+    setHasGuardedApplyAction(Boolean(handler));
+  }, []);
 
   // Apply fix handler with safety validation using history
   const handleApplyFix = useCallback((suggestedCode: string) => {
@@ -597,32 +708,58 @@ export default function WorkspacePage() {
     return null;
   }, [firmwareHistory]);
 
+  const handleRevert = useCallback(() => {
+    if (!firmwareHistory) return;
+    firmwareHistory.setCode(originalCodeRef.current, "revert");
+    setDiffSourceFileName(null);
+    showToast("Restored the original file contents", "success");
+  }, [firmwareHistory, showToast]);
+
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-background">
-      {/* 1. Workspace Header */}
-      <WorkspaceHeader
-        sidebarOpen={sidebarOpen}
-        mobileSidebarOpen={mobileSidebarOpen}
-        onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
-        onToggleMobileSidebar={() => setMobileSidebarOpen(!mobileSidebarOpen)}
-        activeProject={activeProject}
-        projects={projects}
-        onSelectProject={handleSelectProject}
-        onCreateProject={handleCreateProject}
-        sessions={sessions}
-        activeSessionId={activeSessionId}
-        onSelectSession={handleSelectSession}
-        isAnalyzing={isAnalyzing}
-        onAnalyze={handleAnalyze}
-        canAnalyze={canAnalyze}
-        hasDiagnosis={Boolean(diagnosis)}
-      />
+      <div className={sidebarOpen ? "lg:ml-[72px]" : ""}>
+        <WorkspaceHeader
+          sidebarOpen={sidebarOpen}
+          mobileSidebarOpen={mobileSidebarOpen}
+          onToggleSidebar={() => setSidebarOpen((open) => !open)}
+          onToggleMobileSidebar={() => setMobileSidebarOpen((open) => !open)}
+          activeProject={activeProject}
+          projects={projects}
+          onSelectProject={handleSelectProject}
+          onCreateProject={() => setCreateProjectDialogOpen(true)}
+          sessions={sessions}
+          activeSessionId={activeSessionId}
+          onSelectSession={handleSelectSession}
+          isAnalyzing={isAnalyzing}
+          onAnalyze={handleAnalyze}
+          canAnalyze={canAnalyze}
+          hasDiagnosis={Boolean(diagnosis)}
+          onOpenVoiceMode={() => setVoiceModeOpen(true)}
+        />
+      </div>
 
-      {/* 2. Mobile Drawer for Explorer */}
+      {/* Premium Navigation Sidebar - fixed position on lg+ screens */}
+      {sidebarOpen && isWideLayout && (
+        <div className="fixed inset-y-0 left-0 z-40 hidden lg:flex">
+          <PremiumNav
+            activeSessionCount={
+              sessions.filter((session) => session.id === activeSessionId).length
+            }
+            hasUnsavedChanges={
+              Boolean(activeFileName) && firmwareCode !== originalCodeRef.current
+            }
+            activeTarget={activeNavTarget}
+            onNavigate={handleWorkspaceNavigate}
+            onCreateProject={() => setCreateProjectDialogOpen(true)}
+          />
+        </div>
+      )}
+
+      {/* Mobile Drawer for Explorer */}
       <Sheet open={mobileSidebarOpen} onOpenChange={setMobileSidebarOpen}>
         <SheetContent
           side="left"
-          className="w-80 p-0 bg-[oklch(0.10_0.015_260/0.98)] backdrop-blur-2xl border-border/50"
+          className="w-80 p-0 bg-background/95 backdrop-blur-2xl border-border/60"
         >
           <SheetHeader className="sr-only">
             <SheetTitle>Project Files &amp; Sessions</SheetTitle>
@@ -648,10 +785,14 @@ export default function WorkspacePage() {
         </SheetContent>
       </Sheet>
 
-      {/* 3. Main Multi-Panel Workspace */}
-      <div className="flex flex-1 overflow-hidden bg-[radial-gradient(circle_at_top,oklch(0.16_0.02_260)_0%,oklch(0.10_0.015_260)_48%,oklch(0.09_0.015_260)_100%)]">
+      {/* Main Workspace Content - offset for sidebar on lg screens */}
+      <div
+        className={`flex min-h-0 flex-1 flex-col overflow-hidden ${
+          sidebarOpen ? "lg:ml-[72px]" : ""
+        }`}
+      >
         {!activeProject && !loading ? (
-          <div className="flex flex-1 flex-col items-center justify-center p-6 text-center">
+          <div className="flex flex-col flex-1 items-center justify-center p-6 text-center">
             <div className="flex h-14 w-14 items-center justify-center rounded-xl border border-border/60 bg-card/60 text-muted-foreground shadow-sm mb-3">
               <FolderOpen className="h-6 w-6" />
             </div>
@@ -665,120 +806,126 @@ export default function WorkspacePage() {
               variant="outline"
               size="sm"
               className="mt-4 text-xs gap-1.5 border-border/60"
-              onClick={handleCreateProject}
+              onClick={() => setCreateProjectDialogOpen(true)}
             >
               <Plus className="h-3.5 w-3.5" />
               <span>Create Project</span>
             </Button>
           </div>
         ) : (
-          <div className="flex flex-1 overflow-hidden">
-            {/* Explorer */}
-            {sidebarOpen && (
-              <aside className="hidden lg:flex w-72 shrink-0 flex-col border-r border-[oklch(0.30_0.015_260)] bg-[oklch(0.10_0.015_260/0.98)] overflow-hidden">
-                <ProjectFilesPanel
-                  files={files}
-                  selectedFileId={selectedFileId}
-                  isUploading={isUploading}
-                  onUpload={handleUpload}
-                  onSelectFile={handleSelectFile}
-                  onDeleteFile={handleDeleteFile}
-                  sessions={sessions}
-                  activeSessionId={activeSessionId}
-                  onSelectSession={handleSelectSession}
-                  onDeleteSession={handleDeleteSession}
-                  activeFileName={activeFileName}
-                  compilerOutput={compilerOutput}
-                  serialLogs={serialLogs}
+          <div className="flex flex-col flex-1 overflow-hidden">
+            {/* AI Diff Preview - inline at top of main workspace when suggestion available */}
+            {showDiffPreview && diffData && (
+              <div className="border-b border-border bg-background">
+                <CodeDiffPreview
+                  originalCode={diffData.originalCode}
+                  suggestedCode={diffData.suggestedCode}
+                  filename={activeFileName || "source.c"}
+                  language={diffData.language}
+                  onClose={handleCloseDiffPreview}
+                  isFullFileReplacement={diffData.isFullFileReplacement}
+                  currentCode={firmwareCode}
+                  onApplyFix={handleApplyFix}
+                  fixApplied={false}
+                  onUndoFix={handleUndoFix}
+                  onRedoFix={handleRedoFix}
+                  canUndo={firmwareHistory?.canUndo ?? false}
+                  canRedo={firmwareHistory?.canRedo ?? false}
+                  suggestedCodeHash={computeSimpleHash(diffData.suggestedCode)}
+                  onExportPatch={handleExportPatch}
+                  onApplyHandlerReady={registerApplyFixAction}
                 />
-              </aside>
+              </div>
             )}
 
-            <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-              {/* AI Diff Preview - inline at top of main workspace when suggestion available */}
-              {showDiffPreview && diffData && (
-                <div className="border-b border-[var(--accent-purple)]/35 bg-[oklch(0.095_0.015_260)]">
-                  <CodeDiffPreview
-                    originalCode={diffData.originalCode}
-                    suggestedCode={diffData.suggestedCode}
-                    filename={activeFileName || "source.c"}
-                    language={diffData.language}
-                    onClose={handleCloseDiffPreview}
-                    isFullFileReplacement={diffData.isFullFileReplacement}
-                    currentCode={firmwareCode}
-                    onApplyFix={handleApplyFix}
-                    fixApplied={false}
-                    onUndoFix={handleUndoFix}
-                    onRedoFix={handleRedoFix}
+            <ResizablePanelGroup
+              direction="horizontal"
+              className="flex-1 min-h-0"
+            >
+              <ResizablePanel
+                defaultSize={isWideLayout && showSidePanel ? 68 : 100}
+                minSize={isWideLayout && showSidePanel ? 45 : 100}
+                className="min-w-0 min-h-0"
+              >
+                <ResizablePanelGroup direction="vertical" className="flex-1 min-h-0">
+                  <ResizablePanel defaultSize={74} minSize={35}>
+                    <div className="flex h-full min-h-0 overflow-hidden p-2 sm:p-3">
+                  {showInlineDiff && diffData && (
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="flex items-center gap-2">
+                        <h3 className="text-xs font-medium text-muted-foreground">
+                          AI Suggested Fix
+                        </h3>
+                        {!diffData.isFullFileReplacement && (
+                          <span className="text-[9px] font-mono bg-[var(--color-warning-amber)]/20 text-[var(--color-warning-amber)] px-1.5 py-0.5 rounded border border-[var(--color-warning-amber)]/30">
+                            snippet
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex gap-2">
+                        {firmwareHistory?.canUndo ? (
+                          <button
+                            onClick={() => handleUndoFix()}
+                            className="flex items-center gap-1.5 text-xs text-[var(--color-amber-500)] hover:underline"
+                          >
+                            <RotateCcw className="h-3.5 w-3.5" />
+                            <span>Undo</span>
+                          </button>
+                        ) : (
+                          <button
+                            onClick={handlePreviewFix}
+                            className="flex items-center gap-1.5 text-xs text-foreground hover:underline"
+                          >
+                            <Wrench className="h-3.5 w-3.5" />
+                            <span>Preview &amp; Apply</span>
+                          </button>
+                        )}
+                        <button
+                          onClick={() => {
+                            setShowDiffPreview(true);
+                            setDiffSourceFileName(activeFileName ?? null);
+                          }}
+                          className="text-xs text-[var(--accent-purple)] hover:underline"
+                        >
+                          View Diff
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  <CodeWorkspace
+                    value={firmwareCode}
+                    onChange={(code) => firmwareHistory?.setCode(code, "manual_edit", { isAIFix: false })}
+                    activeFileName={activeFileName}
+                    onClear={() => firmwareHistory?.setCode("", "manual_edit", { isAIFix: false })}
                     canUndo={firmwareHistory?.canUndo ?? false}
                     canRedo={firmwareHistory?.canRedo ?? false}
-                    suggestedCodeHash={computeSimpleHash(diffData.suggestedCode)}
+                    onUndo={handleUndoFix}
+                    onRedo={handleRedoFix}
+                    onAnalyze={handleAnalyze}
+                    isAnalyzing={isAnalyzing}
+                    canAnalyze={canAnalyze}
+                    onPreviewFix={handlePreviewFix}
+                    canPreviewFix={Boolean(diffData)}
+                    onApplyFix={() => applyFixActionRef.current?.()}
+                    canApplyFix={showDiffPreview && Boolean(diffData) && hasGuardedApplyAction}
+                    onRevert={handleRevert}
+                    canRevert={Boolean(activeFileName) && firmwareCode !== originalCodeRef.current}
                     onExportPatch={handleExportPatch}
+                    canExportPatch={Boolean(diffData)}
+                    onToggleDiagnostics={() =>
+                      setIsDiagnosticsCollapsed((collapsed) => !collapsed)
+                    }
                   />
-                </div>
-              )}
-
-              <div className="grid min-h-0 flex-1 gap-0 lg:grid-cols-[minmax(0,1fr)_390px] xl:grid-cols-[minmax(0,1fr)_440px]">
-                <div className="flex min-w-0 flex-1 flex-col overflow-hidden border-r border-[oklch(0.30_0.015_260)]">
-                  <div className="flex-1 min-h-0 overflow-hidden border-b border-[oklch(0.30_0.015_260)] p-2 sm:p-3">
-                    {showInlineDiff && diffData && (
-                      <div className="flex items-center justify-between mb-2">
-                        <div className="flex items-center gap-2">
-                          <h3 className="text-xs font-medium text-muted-foreground">
-                            AI Suggested Fix
-                          </h3>
-                          {!diffData.isFullFileReplacement && (
-                            <span className="text-[9px] font-mono bg-[var(--color-warning-amber)]/20 text-[var(--color-warning-amber)] px-1.5 py-0.5 rounded border border-[var(--color-warning-amber)]/30">
-                              snippet
-                            </span>
-                          )}
-                        </div>
-                        <div className="flex gap-2">
-                          {firmwareHistory?.canUndo ? (
-                            <button
-                              onClick={() => handleUndoFix()}
-                              className="flex items-center gap-1.5 text-xs text-[var(--color-amber-500)] hover:underline"
-                            >
-                              <RotateCcw className="h-3.5 w-3.5" />
-                              <span>Undo</span>
-                            </button>
-                          ) : (
-                            <button
-                              onClick={() => handleApplyFix(diffData!.suggestedCode)}
-                              className="flex items-center gap-1.5 text-xs text-[var(--color-emerald)] hover:underline"
-                            >
-                              <Wrench className="h-3.5 w-3.5" />
-                              <span>Apply Fix</span>
-                            </button>
-                          )}
-                          <button
-                            onClick={() => {
-                              setShowDiffPreview(true);
-                              setDiffSourceFileName(activeFileName ?? null);
-                            }}
-                            className="text-xs text-[var(--accent-purple)] hover:underline"
-                          >
-                            View Diff
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                    <CodeWorkspace
-                      value={firmwareCode}
-                      onChange={(code) => firmwareHistory?.setCode(code, "manual_edit", { isAIFix: false })}
-                      activeFileName={activeFileName}
-                      onClear={() => firmwareHistory?.setCode("", "manual_edit", { isAIFix: false })}
-                      canUndo={firmwareHistory?.canUndo ?? false}
-                      canRedo={firmwareHistory?.canRedo ?? false}
-                      onUndo={handleUndoFix}
-                      onRedo={handleRedoFix}
-                    />
-                  </div>
-
-                  <div
-                    className={`border-t border-[oklch(0.30_0.015_260)] bg-[oklch(0.09_0.015_260/0.98)] transition-[height] duration-200 ${
-                      isDiagnosticsCollapsed ? "h-10" : "h-60 xl:h-68"
-                    }`}
+                    </div>
+                  </ResizablePanel>
+                  <ResizableHandle withHandle />
+                  <ResizablePanel
+                    defaultSize={26}
+                    minSize={12}
+                    collapsible
+                    collapsedSize={4}
+                    ref={diagnosticsPanelRef}
+                    className="min-h-0 border-t border-border bg-background"
                   >
                     <DiagnosticTabs
                       compilerOutput={compilerOutput}
@@ -789,32 +936,44 @@ export default function WorkspacePage() {
                       onToggleCollapse={() =>
                         setIsDiagnosticsCollapsed(!isDiagnosticsCollapsed)
                       }
+                      activeTab={diagnosticTab}
+                      onActiveTabChange={handleDiagnosticTabChange}
                       className="h-full rounded-none border-0"
                     />
-                  </div>
-                </div>
+                  </ResizablePanel>
+                </ResizablePanelGroup>
+              </ResizablePanel>
 
-                {showSidePanel && (
-                  <div className="hidden lg:flex min-w-0 flex-col overflow-hidden border-l border-[var(--accent-purple)]/35 bg-[oklch(0.095_0.015_260)]">
-                    <AIAnalysisPanel
-                      diagnosis={diagnosis}
-                      isAnalyzing={isAnalyzing}
-                      sessionId={activeSessionId}
-                      feedback={feedback}
-                      onSubmitFeedback={handleSubmitFeedback}
-                      error={analysisError}
-                      onRetry={handleAnalyze}
-                      activeFileName={activeFileName}
-                    />
-                  </div>
-                )}
-              </div>
-            </div>
+              {showSidePanel && isWideLayout && (
+                <>
+                  <ResizableHandle withHandle />
+                  <ResizablePanel
+                    defaultSize={32}
+                    minSize={25}
+                    maxSize={50}
+                    className="min-w-0"
+                  >
+                    <div className="flex h-full min-w-0 flex-col overflow-hidden border-l border-border bg-background">
+                      <AIAnalysisPanel
+                        diagnosis={diagnosis}
+                        isAnalyzing={isAnalyzing}
+                        sessionId={activeSessionId}
+                        feedback={feedback}
+                        onSubmitFeedback={handleSubmitFeedback}
+                        error={analysisError}
+                        onRetry={handleAnalyze}
+                        activeFileName={activeFileName}
+                      />
+                    </div>
+                  </ResizablePanel>
+                </>
+              )}
+            </ResizablePanelGroup>
           </div>
         )}
       </div>
 
-      {/* 4. Toast Notification */}
+      {/* Toast Notification */}
       {toast && (
         <Toast
           message={toast.message}
@@ -822,6 +981,12 @@ export default function WorkspacePage() {
           onClose={() => setToast(null)}
         />
       )}
+      <CreateProjectDialog
+        open={createProjectDialogOpen}
+        onOpenChange={setCreateProjectDialogOpen}
+        onCreate={handleCreateProject}
+      />
+      <VoiceModeDialog open={voiceModeOpen} onOpenChange={setVoiceModeOpen} />
     </div>
   );
 }

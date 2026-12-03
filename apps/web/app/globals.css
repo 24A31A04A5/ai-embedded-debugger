@@ -39,76 +39,118 @@
   --animate-shimmer: shimmer 2s linear infinite;
 }
 
-/* Dark-first theme — developer tool aesthetic */
+/* Light theme */
 :root {
-  --background: oklch(0.13 0.015 260);
-  --foreground: oklch(0.93 0.005 260);
-  --card: oklch(0.16 0.015 260);
-  --card-foreground: oklch(0.93 0.005 260);
-  --popover: oklch(0.16 0.015 260);
-  --popover-foreground: oklch(0.93 0.005 260);
-  --primary: oklch(0.60 0.22 290);
-  --primary-foreground: oklch(0.98 0 0);
-  --secondary: oklch(0.20 0.015 260);
-  --secondary-foreground: oklch(0.88 0.005 260);
-  --muted: oklch(0.20 0.015 260);
-  --muted-foreground: oklch(0.60 0.015 260);
-  --accent: oklch(0.22 0.02 260);
-  --accent-foreground: oklch(0.88 0.005 260);
-  --destructive: oklch(0.55 0.2 25);
-  --border: oklch(0.25 0.015 260);
-  --input: oklch(0.25 0.015 260);
-  --ring: oklch(0.60 0.22 290);
+  color-scheme: light;
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.15 0 0);
+  --card: oklch(0.985 0 0);
+  --card-foreground: oklch(0.15 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.15 0 0);
+  --primary: oklch(0.15 0 0);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.2 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.48 0 0);
+  --accent: oklch(0.94 0 0);
+  --accent-foreground: oklch(0.15 0 0);
+  --destructive: oklch(0.58 0.22 27);
+  --border: oklch(0.9 0 0);
+  --input: oklch(0.9 0 0);
+  --ring: oklch(0.35 0 0);
   --radius: 0.625rem;
 
   /* Landing page tokens */
   --color-emerald: oklch(0.65 0.19 145);
   --color-emerald-dim: oklch(0.55 0.15 145);
-  --color-surface-raised: oklch(0.18 0.015 260);
-  --color-surface-overlay: oklch(0.21 0.015 260);
-  --color-code-bg: oklch(0.11 0.015 260);
-  --color-code-border: oklch(0.28 0.015 260);
+  --color-surface-raised: oklch(0.96 0 0);
+  --color-surface-overlay: oklch(0.93 0 0);
+  --color-code-bg: oklch(0.97 0 0);
+  --color-code-border: oklch(0.88 0 0);
   --color-error-red: oklch(0.65 0.2 25);
   --color-warning-amber: oklch(0.75 0.15 75);
   --color-success-green: oklch(0.65 0.19 145);
-  --color-info-blue: oklch(0.65 0.15 250);
+  --color-info-blue: oklch(0.45 0 0);
 
-  /* ── Phase 7.1 — Purple / Indigo Atmospheric Accents ── */
-  --accent-purple: oklch(0.60 0.22 290);
-  --accent-indigo: oklch(0.55 0.20 275);
-  --accent-violet: oklch(0.58 0.21 300);
-  --accent-purple-dim: oklch(0.45 0.16 290);
-  --accent-indigo-dim: oklch(0.40 0.14 275);
+  /* Legacy accent tokens now resolve to monochrome for existing components. */
+  --accent-purple: oklch(0.15 0 0);
+  --accent-indigo: oklch(0.35 0 0);
+  --accent-violet: oklch(0.25 0 0);
+  --accent-purple-dim: oklch(0.3 0 0);
+  --accent-indigo-dim: oklch(0.4 0 0);
 
-  /* ── Phase 7.1 — Gradient Tokens ── */
-  --gradient-primary: linear-gradient(
-    135deg,
-    var(--accent-purple),
-    var(--accent-indigo)
-  );
-  --gradient-accent: linear-gradient(135deg, oklch(0.60 0.22 290), oklch(0.55 0.20 275));
-  --gradient-atmospheric: linear-gradient(180deg, oklch(0.13 0.015 260) 0%, oklch(0.14 0.03 280) 50%, oklch(0.13 0.015 260) 100%);
-  --gradient-surface: linear-gradient(135deg, oklch(0.18 0.02 270 / 0.6), oklch(0.16 0.015 260 / 0.4));
+  --gradient-primary: linear-gradient(135deg, oklch(0.15 0 0), oklch(0.35 0 0));
+  --gradient-accent: linear-gradient(135deg, oklch(0.15 0 0), oklch(0.35 0 0));
+  --gradient-atmospheric: linear-gradient(180deg, oklch(1 0 0), oklch(0.985 0 0));
+  --gradient-surface: linear-gradient(135deg, oklch(0.98 0 0 / 0.9), oklch(0.96 0 0 / 0.8));
 
-  /* ── Phase 7.1 — Glow / Shadow Tokens ── */
-  --glow-emerald: 0 0 20px oklch(0.65 0.19 145 / 0.25), 0 0 60px oklch(0.65 0.19 145 / 0.1);
-  --glow-purple: 0 0 20px oklch(0.60 0.22 290 / 0.25), 0 0 60px oklch(0.60 0.22 290 / 0.1);
-  --glow-indigo: 0 0 20px oklch(0.55 0.20 275 / 0.25), 0 0 60px oklch(0.55 0.20 275 / 0.1);
-  --shadow-elevated: 0 8px 32px oklch(0 0 0 / 0.4), 0 2px 8px oklch(0 0 0 / 0.3);
-  --shadow-card: 0 4px 16px oklch(0 0 0 / 0.3), 0 1px 4px oklch(0 0 0 / 0.2);
+  --glow-emerald: 0 0 0 transparent;
+  --glow-purple: 0 0 0 transparent;
+  --glow-indigo: 0 0 0 transparent;
+  --shadow-elevated: 0 12px 32px oklch(0 0 0 / 0.12), 0 2px 8px oklch(0 0 0 / 0.06);
+  --shadow-card: 0 4px 16px oklch(0 0 0 / 0.06), 0 1px 4px oklch(0 0 0 / 0.04);
 
-  /* ── Phase 7.1 — Glass Surface Tokens ── */
-  --glass-bg: oklch(0.16 0.02 270 / 0.6);
-  --glass-bg-subtle: oklch(0.16 0.02 270 / 0.35);
-  --glass-border: oklch(0.40 0.03 270 / 0.15);
-  --glass-border-strong: oklch(0.50 0.04 280 / 0.20);
+  --glass-bg: oklch(1 0 0 / 0.88);
+  --glass-bg-subtle: oklch(0.98 0 0 / 0.8);
+  --glass-border: oklch(0.3 0 0 / 0.12);
+  --glass-border-strong: oklch(0.3 0 0 / 0.18);
   --glass-blur: 16px;
   --glass-blur-strong: 24px;
 
-  /* ── Phase 7.1 — Panel / Layout Tokens ── */
   --panel-radius: 1rem;
   --bento-gap: 1rem;
   --bento-gap-lg: 1.25rem;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.11 0 0);
+  --foreground: oklch(0.98 0 0);
+  --card: oklch(0.16 0 0);
+  --card-foreground: oklch(0.98 0 0);
+  --popover: oklch(0.16 0 0);
+  --popover-foreground: oklch(0.98 0 0);
+  --primary: oklch(0.98 0 0);
+  --primary-foreground: oklch(0.15 0 0);
+  --secondary: oklch(0.19 0 0);
+  --secondary-foreground: oklch(0.95 0 0);
+  --muted: oklch(0.19 0 0);
+  --muted-foreground: oklch(0.68 0 0);
+  --accent: oklch(0.23 0 0);
+  --accent-foreground: oklch(0.98 0 0);
+  --destructive: oklch(0.62 0.22 27);
+  --border: oklch(0.28 0 0);
+  --input: oklch(0.28 0 0);
+  --ring: oklch(0.75 0 0);
+
+  --color-surface-raised: oklch(0.16 0 0);
+  --color-surface-overlay: oklch(0.2 0 0);
+  --color-code-bg: oklch(0.09 0 0);
+  --color-code-border: oklch(0.28 0 0);
+
+  --accent-purple: oklch(0.98 0 0);
+  --accent-indigo: oklch(0.72 0 0);
+  --accent-violet: oklch(0.85 0 0);
+  --accent-purple-dim: oklch(0.68 0 0);
+  --accent-indigo-dim: oklch(0.55 0 0);
+
+  --gradient-primary: linear-gradient(135deg, oklch(0.98 0 0), oklch(0.72 0 0));
+  --gradient-accent: linear-gradient(135deg, oklch(0.98 0 0), oklch(0.72 0 0));
+  --gradient-atmospheric: linear-gradient(180deg, oklch(0.11 0 0), oklch(0.13 0 0));
+  --gradient-surface: linear-gradient(135deg, oklch(0.18 0 0 / 0.9), oklch(0.14 0 0 / 0.8));
+
+  --glow-emerald: 0 0 0 transparent;
+  --glow-purple: 0 0 0 transparent;
+  --glow-indigo: 0 0 0 transparent;
+  --shadow-elevated: 0 12px 32px oklch(0 0 0 / 0.5), 0 2px 8px oklch(0 0 0 / 0.35);
+  --shadow-card: 0 4px 16px oklch(0 0 0 / 0.3), 0 1px 4px oklch(0 0 0 / 0.2);
+
+  --glass-bg: oklch(0.16 0 0 / 0.9);
+  --glass-bg-subtle: oklch(0.16 0 0 / 0.65);
+  --glass-border: oklch(0.5 0 0 / 0.16);
+  --glass-border-strong: oklch(0.6 0 0 / 0.2);
 }
 
 @layer base {
@@ -130,7 +172,7 @@
 
   /* Ensure buttons and links have clear focus rings */
   :focus-visible {
-    outline: 2px solid oklch(0.60 0.22 290 / 0.7);
+    outline: 2px solid oklch(0.45 0 0 / 0.7);
     outline-offset: 2px;
   }
 
@@ -149,7 +191,7 @@
   }
 
   ::selection {
-    background: oklch(0.60 0.22 290 / 0.3);
+    background: oklch(0.5 0 0 / 0.25);
   }
 }
 
@@ -281,7 +323,169 @@
   }
   .interactive-card:hover {
     transform: translateY(-2px);
-    box-shadow: 0 8px 30px oklch(0.60 0.22 290 / 0.12);
+    box-shadow: 0 8px 30px oklch(0 0 0 / 0.12);
+  }
+
+  /* Phase 8.0 — Premium button effects */
+  .btn-glow {
+    position: relative;
+    overflow: hidden;
+  }
+  .btn-glow::after {
+    content: '';
+    position: absolute;
+    inset: -2px;
+    background: linear-gradient(45deg, oklch(0.15 0 0), oklch(0.4 0 0), oklch(0.65 0 0));
+    opacity: 0;
+    transition: opacity 0.3s ease;
+    border-radius: inherit;
+    z-index: 0;
+  }
+  .btn-glow:hover::after {
+    opacity: 0.4;
+  }
+  .btn-glow > * {
+    position: relative;
+    z-index: 1;
+  }
+
+  /* Phase 8.0 — Bento grid utilities */
+  .bento-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: var(--bento-gap);
+  }
+  .bento-grid-lg {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+    gap: var(--bento-gap-lg);
+  }
+
+  /* Phase 8.0 — Glass panel variations */
+  .glass-panel-subtle {
+    background: var(--glass-bg-subtle);
+    backdrop-filter: blur(var(--glass-blur));
+    -webkit-backdrop-filter: blur(var(--glass-blur));
+    border: 1px solid var(--glass-border);
+    border-radius: var(--panel-radius);
+  }
+
+  /* Phase 8.0 — Smooth scroll animations */
+  .smooth-scroll-x {
+    scroll-behavior: smooth;
+  }
+
+  /* Phase 8.0 — Focus ring enhancements */
+  .focus-glow {
+    @apply focus:ring-2 focus:ring-foreground/30 focus:ring-offset-2 focus:ring-offset-background;
+  }
+}
+
+/* Restored post-login welcome sequence from the original branding commit. */
+:root {
+  --welcome-glow-color: rgb(0 0 0 / 0.08);
+  --welcome-backdrop-color: rgb(0 0 0 / 0.04);
+}
+
+.dark {
+  --welcome-glow-color: rgb(255 255 255 / 0.12);
+  --welcome-backdrop-color: rgb(255 255 255 / 0.05);
+}
+
+.welcome-overlay {
+  display: none;
+}
+
+.welcome-backdrop {
+  background: radial-gradient(
+    ellipse at 50% 42%,
+    var(--welcome-backdrop-color) 0%,
+    transparent 65%
+  );
+}
+
+.welcome-glow {
+  background: radial-gradient(circle, var(--welcome-glow-color), transparent 70%);
+  opacity: 0;
+}
+
+html[data-welcome="play"] .welcome-overlay {
+  display: flex;
+  animation: welcome-exit 500ms cubic-bezier(0.4, 0, 0.2, 1)
+    calc(3000ms - var(--welcome-elapsed, 0ms)) forwards;
+}
+
+html[data-welcome="play"] .welcome-stage {
+  animation: welcome-stage-exit 500ms cubic-bezier(0.4, 0, 0.2, 1)
+    calc(3000ms - var(--welcome-elapsed, 0ms)) forwards;
+}
+
+html[data-welcome="play"] .welcome-logo {
+  animation: welcome-logo-in 800ms cubic-bezier(0.16, 1, 0.3, 1)
+    calc(0ms - var(--welcome-elapsed, 0ms)) both;
+}
+
+html[data-welcome="play"] .welcome-glow {
+  animation: welcome-fade-in 1000ms ease-out
+    calc(0ms - var(--welcome-elapsed, 0ms)) both;
+}
+
+html[data-welcome="play"] .welcome-title {
+  animation: welcome-rise-in 500ms cubic-bezier(0.16, 1, 0.3, 1)
+    calc(600ms - var(--welcome-elapsed, 0ms)) both;
+}
+
+html[data-welcome="play"] .welcome-subtitle {
+  animation: welcome-rise-in 500ms cubic-bezier(0.16, 1, 0.3, 1)
+    calc(750ms - var(--welcome-elapsed, 0ms)) both;
+}
+
+html[data-welcome="play"] .welcome-status {
+  animation: welcome-fade-in 400ms ease-out
+    calc(1100ms - var(--welcome-elapsed, 0ms)) both;
+}
+
+@keyframes welcome-logo-in {
+  from {
+    opacity: 0.15;
+    transform: scale(0.84);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes welcome-rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes welcome-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes welcome-stage-exit {
+  to {
+    transform: scale(1.04);
+  }
+}
+
+@keyframes welcome-exit {
+  to {
+    opacity: 0;
+    visibility: hidden;
   }
 }
 
@@ -297,6 +501,198 @@
   }
   .interactive-card,
   .interactive-card:hover {
+    transform: none !important;
+  }
+}
+
+/* ── AI Activity Visualizer: Liquid-glass orb with iridescent waves ── */
+
+@keyframes ai-orb-spin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes ai-wave-drift {
+  0% {
+    transform: translateY(0) skewX(-12deg);
+    opacity: 0.7;
+  }
+  50% {
+    transform: translateY(-4px) skewX(-10deg);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(0) skewX(-12deg);
+    opacity: 0.7;
+  }
+}
+
+@keyframes ai-glow-pulse {
+  0%, 100% {
+    opacity: 0.4;
+    filter: drop-shadow(0 0 8px currentColor) drop-shadow(0 0 16px currentColor);
+  }
+  50% {
+    opacity: 0.8;
+    filter: drop-shadow(0 0 12px currentColor) drop-shadow(0 0 24px currentColor) brightness(1.1);
+  }
+}
+
+@keyframes ai-wave-drift-fast {
+  0% {
+    transform: translateY(-2px) skewX(-12deg);
+    opacity: 0.6;
+  }
+  50% {
+    transform: translateY(-6px) skewX(-8deg);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateY(-2px) skewX(-12deg);
+    opacity: 0.6;
+  }
+}
+
+@keyframes ai-settle {
+  0% { transform: scale(1.05) rotate(0deg); }
+  50% { transform: scale(0.98) rotate(45deg); }
+  100% { transform: scale(1) rotate(90deg); }
+}
+
+/* AI Activity Visualizer container */
+.ai-activity-visualizer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* Glass surface container */
+.ai-glass-surface {
+  position: relative;
+  border-radius: 9999px;
+  overflow: hidden;
+  cursor: default;
+  transition: transform 150ms ease, box-shadow 150ms ease;
+}
+
+.ai-activity-visualizer:hover .ai-glass-surface {
+  transform: scale(1.02);
+  box-shadow: 0 8px 32px oklch(0 0 0 / 0.15), 0 4px 16px oklch(0 0 0 / 0.08);
+}
+
+.ai-activity-visualizer:active .ai-glass-surface {
+  transform: scale(0.98);
+}
+
+/* Orb core SVG with base styling */
+.ai-orb-core {
+  display: block;
+  transition: filter 150ms ease;
+}
+
+/* Glass surface reflection overlay */
+.ai-reflection-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.5;
+  border-radius: 9999px;
+}
+
+/* Wave layers */
+.ai-wave-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  mix-blend-mode: overlay;
+  opacity: 0.6;
+}
+
+/* State indicator dots */
+.ai-state-indicator {
+  animation: ai-settle 0.8s ease-out forwards;
+}
+
+/* Progress ring animation */
+.ai-progress-ring {
+  transform: rotate(-90deg);
+  transform-origin: center;
+  transition: stroke-dasharray 0.5s ease-out;
+}
+
+/* Glow effect on core */
+.ai-orb-glow {
+  filter: drop-shadow(0 0 8px rgba(255, 255, 255, 0.5));
+}
+
+/* State label styling */
+.ai-state-label {
+  z-index: 1;
+  pointer-events: none;
+}
+
+/* State-specific animations */
+.ai-orb-core[data-state="analyzing"],
+.ai-wave-layer[data-state="analyzing"] {
+  animation: ai-orb-spin 3s linear infinite, ai-wave-drift 4s ease-in-out infinite;
+}
+
+.ai-orb-core[data-state="streaming"],
+.ai-wave-layer[data-state="streaming"] {
+  animation: ai-orb-spin 2s linear infinite, ai-wave-drift-fast 3s ease-in-out infinite;
+}
+
+.ai-orb-core[data-state="completed"],
+.ai-wave-layer[data-state="completed"] {
+  animation: ai-settle 1.2s ease-out forwards, ai-glow-pulse 3s ease-in-out infinite;
+}
+
+.ai-orb-core[data-state="error"],
+.ai-wave-layer[data-state="error"] {
+  animation: ai-glow-pulse 2s ease-in-out infinite;
+}
+
+.ai-orb-core[data-state="cancelled"],
+.ai-wave-layer[data-state="cancelled"] {
+  animation: ai-settle 0.8s ease-out forwards;
+}
+
+/* Idle state - subtle shimmer */
+.ai-orb-core[data-state="idle"],
+.ai-wave-layer[data-state="idle"] {
+  animation: ai-orb-spin 8s linear infinite;
+}
+
+/* Progress bar styling for streaming state */
+.ai-progress-ring {
+  stroke-linecap: round;
+}
+
+/* Responsive sizing */
+@media (prefers-reduced-motion: reduce) {
+  .ai-orb-spin,
+  .ai-wave-drift,
+  .ai-wave-drift-fast,
+  .ai-settle,
+  .ai-glow-pulse {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+
+  .ai-glass-surface {
+    transition: none !important;
+  }
+
+  .ai-activity-visualizer:hover .ai-glass-surface {
+    transform: none !important;
+    box-shadow: none !important;
+  }
+
+  .ai-activity-visualizer:active .ai-glass-surface {
     transform: none !important;
   }
 }

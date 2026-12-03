@@ -1,5 +1,7 @@
 export * from "./types";
 export * from "./AIAnalysisPanel";
+export * from "./AIActivityVisualizer";
+export * from "./AIVisualizerWrapper";
 export * from "./AIRetrievalBadge";
 export * from "./AIResponseSkeleton";
 export * from "./CauseList";

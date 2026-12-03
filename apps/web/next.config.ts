@@ -2,7 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  output: process.env.NEXT_OUTPUT_STANDALONE === "true" ? "standalone" : undefined,
+  // Don't prerender error pages - they need to be rendered dynamically during errors
+  trailingSlash: false,
   // Fix workspace root detection warning for monorepo
   outputFileTracingRoot: __dirname,
 };

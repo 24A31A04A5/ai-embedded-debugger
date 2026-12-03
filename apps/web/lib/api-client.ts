@@ -395,11 +395,13 @@ export function useApiClient() {
       },
 
       // ── Streaming Helper: Create reader for manual streaming ──
+      /* eslint-disable @typescript-eslint/no-unused-vars */
       createDebugStreamReader: async (
         _projectId: string,
         _payload: DebugRequestPayload,
         _abortSignal?: AbortSignal
       ): Promise<StreamingDebugClient | null> => {
+        /* eslint-enable @typescript-eslint/no-unused-vars */
         // Use the main streaming method
         return null;
       },
@@ -557,7 +559,7 @@ export function useApiClient() {
           body: JSON.stringify({ crash_log: crashLog }),
         }),
     }),
-    [fetchWithAuth, fetchRawAuth]
+    [fetchWithAuth, fetchRawAuth, getToken]
   );
 }
 

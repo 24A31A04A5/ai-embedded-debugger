@@ -44,6 +44,8 @@ interface CodeDiffPreviewProps {
   suggestedCodeHash?: string;
   /** Callback when user exports patch */
   onExportPatch?: () => void;
+  /** Exposes the guarded Apply action to the editor toolbar. */
+  onApplyHandlerReady?: (handler: (() => void) | null) => void;
 }
 
 // Safety validation result
@@ -166,6 +168,7 @@ export function CodeDiffPreview({
   canRedo = false,
   suggestedCodeHash,
   onExportPatch,
+  onApplyHandlerReady,
 }: CodeDiffPreviewProps) {
   const { resolvedTheme } = useTheme();
   const leftEditorRef = useRef<{ getValue: () => string; setValue: (v: string) => void } | null>(null);
@@ -223,6 +226,11 @@ export function CodeDiffPreview({
     }
   }, [onApplyFix, suggestedCode, currentCode, filename, isFullFileReplacement, isStale]);
 
+  useEffect(() => {
+    onApplyHandlerReady?.(handleApplyFix);
+    return () => onApplyHandlerReady?.(null);
+  }, [handleApplyFix, onApplyHandlerReady]);
+
   // Handle confirm apply with warnings
   const handleConfirmApply = useCallback(() => {
     if (!onApplyFix || !suggestedCode) return;
@@ -258,7 +266,7 @@ export function CodeDiffPreview({
   // Handle loading state
   if (isLoading) {
     return (
-      <div className="flex-1 flex items-center justify-center p-6 text-center bg-[oklch(0.10_0.015_260)]">
+      <div className="flex-1 flex items-center justify-center p-6 text-center bg-background">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-current mx-auto my-4" />
         <p className="text-muted-foreground text-sm">Loading AI suggested fix diff…</p>
       </div>
@@ -268,7 +276,7 @@ export function CodeDiffPreview({
   // Handle error state
   if (error) {
     return (
-      <div className="flex-1 flex items-center justify-center p-6 text-center bg-[oklch(0.10_0.015_260)]">
+      <div className="flex-1 flex items-center justify-center p-6 text-center bg-background">
         <div className="text-red-400 mb-2">⚠️</div>
         <p className="text-sm text-foreground/90">Error loading diff preview: {error}</p>
       </div>
@@ -281,7 +289,7 @@ export function CodeDiffPreview({
 
   if (!hasOriginalCode && !hasSuggestedCode) {
     return (
-      <div className="flex-1 flex items-center justify-center p-6 text-center bg-[oklch(0.10_0.015_260)]">
+      <div className="flex-1 flex items-center justify-center p-6 text-center bg-background">
         <p className="text-muted-foreground text-sm">No code available for diff preview</p>
       </div>
     );
@@ -290,9 +298,9 @@ export function CodeDiffPreview({
   // SSR fallback - renders simple text before Monaco loads
   if (!mounted) {
     return (
-      <div className="flex-1 flex flex-col sm:flex-row gap-4 p-4 overflow-y-auto bg-[oklch(0.10_0.015_260)]" data-diff-preview>
+      <div className="flex-1 flex flex-col sm:flex-row gap-4 p-4 overflow-y-auto bg-background" data-diff-preview>
         <div className="flex-1 min-w-0 rounded-md overflow-hidden">
-          <div className="px-3 py-2 border-b bg-[oklch(0.13_0.015_260/0.8)] text-[10px] font-medium uppercase tracking-wider">
+          <div className="px-3 py-2 border-b bg-muted/50 text-[10px] font-medium uppercase tracking-wider">
             Original Code ({filename})
           </div>
           <pre className="p-4 text-sm text-muted-foreground/70 whitespace-pre-wrap font-mono overflow-x-auto">
@@ -300,7 +308,7 @@ export function CodeDiffPreview({
           </pre>
         </div>
         <div className="flex-1 min-w-0 rounded-md overflow-hidden">
-          <div className="px-3 py-2 border-b bg-[oklch(0.13_0.015_260/0.8)] text-[10px] font-medium uppercase tracking-wider">
+          <div className="px-3 py-2 border-b bg-muted/50 text-[10px] font-medium uppercase tracking-wider">
             AI Suggested Fix
           </div>
           <pre className="p-4 text-sm text-muted-foreground/70 whitespace-pre-wrap font-mono overflow-x-auto">
@@ -460,8 +468,8 @@ export function CodeDiffPreview({
   // Stacked/mobile layout
   if (window.innerWidth < 640) {
     return (
-      <div className="flex-1 flex flex-col overflow-hidden bg-[oklch(0.10_0.015_260)] relative" data-diff-preview>
-        <div className="flex items-center justify-between px-3 py-2 border-b border-border/30 bg-[oklch(0.13_0.015_260/0.8)]">
+      <div className="flex-1 flex flex-col overflow-hidden bg-background relative" data-diff-preview>
+        <div className="flex items-center justify-between px-3 py-2 border-b border-border/60 bg-muted/40">
           <span className="text-[10px] font-medium uppercase tracking-wider">Diff Preview</span>
           {onClose && (
             <button
@@ -478,7 +486,7 @@ export function CodeDiffPreview({
         <div className="flex-1 min-h-0 overflow-hidden lg:grid lg:grid-cols-2">
           {/* Original Code */}
           <div className="flex flex-col border-r border-border/30">
-            <div className="px-3 py-2 bg-[oklch(0.13_0.015_260/0.8)] text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+            <div className="px-3 py-2 bg-muted/40 text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
               Original ({filename})
             </div>
             <div className="flex-1 overflow-auto p-2">
@@ -494,7 +502,7 @@ export function CodeDiffPreview({
           </div>
           {/* Suggested Fix */}
           <div className="flex flex-col">
-            <div className="px-3 py-2 bg-[oklch(0.13_0.015_260/0.8)] text-[10px] font-medium uppercase tracking-wider text-muted-foreground flex items-center justify-between">
+            <div className="px-3 py-2 bg-muted/40 text-[10px] font-medium uppercase tracking-wider text-muted-foreground flex items-center justify-between">
               <span>AI Suggested</span>
               {!isFullFileReplacement && (
                 <span className="text-[9px] font-mono bg-[var(--color-warning-amber)]/20 text-[var(--color-warning-amber)] px-1.5 py-0.5 rounded border border-[var(--color-warning-amber)]/30">
@@ -591,7 +599,7 @@ export function CodeDiffPreview({
   // Desktop: side-by-side layout
   return (
     <div className="flex-1 flex flex-col overflow-hidden" data-diff-preview>
-      <div className="flex items-center justify-between px-3 py-2 border-b border-border/30 bg-[oklch(0.13_0.015_260/0.8)] sm:hidden">
+      <div className="flex items-center justify-between px-3 py-2 border-b border-border/60 bg-muted/40 sm:hidden">
         <span className="text-[10px] font-medium uppercase tracking-wider">Diff Preview</span>
         {onClose && (
           <button
@@ -607,10 +615,10 @@ export function CodeDiffPreview({
       <SafetyValidationDialog />
       <StaleWarningDialog />
 
-      <div className="flex-1 min-w-0 overflow-hidden bg-[oklch(0.10_0.015_260)] sm:grid sm:grid-cols-2">
+      <div className="flex-1 min-w-0 overflow-hidden bg-background sm:grid sm:grid-cols-2">
         {/* Original Code Pane */}
         <div className="flex flex-col border-r border-border/30">
-          <div className="px-3 py-2 border-b border-border/30 bg-[oklch(0.13_0.015_260/0.8)] text-[10px] font-medium uppercase tracking-wider">
+          <div className="px-3 py-2 border-b border-border/60 bg-muted/40 text-[10px] font-medium uppercase tracking-wider">
             Original ({filename})
           </div>
           <div className="flex-1 overflow-auto p-2">
@@ -628,7 +636,7 @@ export function CodeDiffPreview({
 
         {/* AI Suggested Fix Pane */}
         <div className="flex flex-col">
-          <div className="px-3 py-2 border-b border-border/30 bg-[oklch(0.13_0.015_260/0.8)] text-[10px] font-medium uppercase tracking-wider flex items-center justify-between">
+          <div className="px-3 py-2 border-b border-border/60 bg-muted/40 text-[10px] font-medium uppercase tracking-wider flex items-center justify-between">
             <span>AI Suggested Fix</span>
             {!isFullFileReplacement && (
               <span className="text-[9px] font-mono bg-[var(--color-warning-amber)]/20 text-[var(--color-warning-amber)] px-1.5 py-0.5 rounded border border-[var(--color-warning-amber)]/30">
@@ -650,7 +658,7 @@ export function CodeDiffPreview({
 
           {/* Action Buttons */}
           {(onApplyFix || onUndoFix || onRedoFix || onExportPatch) && (
-            <div className="p-3 border-t border-border/30 bg-[oklch(0.13_0.015_260/0.6)] space-y-2">
+            <div className="p-3 border-t border-border/60 bg-muted/30 space-y-2">
               {/* Action buttons row */}
               <div className="flex items-center gap-2 flex-wrap">
                 {onApplyFix && !fixApplied && (

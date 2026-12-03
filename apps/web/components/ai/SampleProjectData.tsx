@@ -151,7 +151,7 @@ export function SampleProjectCard() {
           Bug: GPIO_SEL_2 undefined, Fix: 1ULL shift GPIO_NUM_2
         </span>
         <Button variant="ai" size="sm" asChild className="gap-1.5">
-          <Link href="/workspace">
+          <Link href="/workspace" prefetch={false}>
             <span>Try in Workspace</span>
             <ArrowRight className="h-3.5 w-3.5" />
           </Link>

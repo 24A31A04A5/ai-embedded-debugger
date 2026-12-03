@@ -3,17 +3,40 @@
 import React, { useRef, useState } from "react";
 import {
   Clock,
+  Circle,
   FileCode,
   FileText,
   FolderOpen,
   History,
   Loader2,
+  Search,
   Trash2,
   Upload,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import {
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
+} from "@/components/ui/context-menu";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import {
+  HoverCard,
+  HoverCardContent,
+  HoverCardTrigger,
+} from "@/components/ui/hover-card";
+import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon } from "@/components/ui/input-group";
+import { Marker, MarkerContent, MarkerIcon } from "@/components/ui/marker";
 import {
   Tooltip,
   TooltipContent,
@@ -30,13 +53,13 @@ const ALL_EXTENSIONS = `${CODE_EXTENSIONS},${LOG_EXTENSIONS}`;
 
 function fileIcon(fileType: string, filename: string) {
   if (fileType === "log") {
-    return <FileText className="h-3.5 w-3.5 shrink-0 text-[var(--accent-indigo)]" />;
+    return <FileText className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />;
   }
   const ext = filename.split(".").pop()?.toLowerCase();
   if (ext === "ino") {
-    return <FileCode className="h-3.5 w-3.5 shrink-0 text-[var(--color-emerald)]" />;
+    return <FileCode className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />;
   }
-  return <FileCode className="h-3.5 w-3.5 shrink-0 text-[var(--accent-purple)]" />;
+  return <FileCode className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />;
 }
 
 function formatSize(bytes: number): string {
@@ -80,6 +103,11 @@ export function ProjectFilesPanel({
 }: ProjectFilesPanelProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
+  const [fileSearch, setFileSearch] = useState("");
+
+  const filteredFiles = files.filter((file) =>
+    file.filename.toLowerCase().includes(fileSearch.trim().toLowerCase())
+  );
 
   const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -102,14 +130,14 @@ export function ProjectFilesPanel({
   };
 
   const openEditors = [
-    activeFileName ? { label: activeFileName, tone: "purple" as const } : null,
-    compilerOutput?.trim() ? { label: "Compiler Output", tone: "amber" as const } : null,
-    serialLogs?.trim() ? { label: "Serial / UART", tone: "indigo" as const } : null,
-  ].filter(Boolean) as Array<{ label: string; tone: "purple" | "amber" | "indigo" }>;
+    activeFileName ? { label: activeFileName } : null,
+    compilerOutput?.trim() ? { label: "Compiler Output" } : null,
+    serialLogs?.trim() ? { label: "Serial / UART" } : null,
+  ].filter(Boolean) as Array<{ label: string }>;
 
   return (
-    <div className={`flex h-full flex-col overflow-hidden bg-[oklch(0.095_0.015_260/0.96)] ${className}`}>
-      <div className="flex items-center justify-between border-b border-border/40 bg-[oklch(0.09_0.015_260/0.98)] px-3 py-2">
+    <div className={`flex h-full flex-col overflow-hidden bg-background ${className}`}>
+      <div className="flex items-center justify-between border-b border-border/60 bg-muted/40 px-3 py-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <FolderOpen className="h-3.5 w-3.5 text-[var(--accent-purple)] shrink-0" />
           <span className="text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground font-mono">
@@ -135,19 +163,18 @@ export function ProjectFilesPanel({
             </div>
           ) : (
             openEditors.map((editor) => (
-              <div
-                key={editor.label}
-                className={`flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs font-mono ${
-                  editor.tone === "purple"
-                    ? "border-[var(--accent-purple)]/30 bg-[var(--accent-purple)]/10 text-foreground"
-                    : editor.tone === "amber"
-                      ? "border-[var(--color-warning-amber)]/25 bg-[var(--color-warning-amber)]/8 text-foreground"
-                      : "border-[var(--accent-indigo)]/25 bg-[var(--accent-indigo)]/8 text-foreground"
-                }`}
-              >
-                <span className={`h-1.5 w-1.5 rounded-full ${editor.tone === "purple" ? "bg-[var(--accent-purple)]" : editor.tone === "amber" ? "bg-[var(--color-warning-amber)]" : "bg-[var(--accent-indigo)]"}`} />
-                <span className="truncate">{editor.label}</span>
-              </div>
+                <Marker
+                  key={editor.label}
+                  variant="border"
+                  className="gap-2 rounded-md border-border/70 bg-muted/40 px-2.5 py-1.5 text-foreground"
+                >
+                  <MarkerIcon>
+                    <Circle className="size-2 fill-current text-muted-foreground" />
+                  </MarkerIcon>
+                  <MarkerContent className="truncate font-mono text-xs">
+                    {editor.label}
+                  </MarkerContent>
+                </Marker>
             ))
           )}
         </div>
@@ -219,6 +246,22 @@ export function ProjectFilesPanel({
 
         {/* File list */}
         <nav className="flex-1 overflow-y-auto p-1.5 space-y-0.5" aria-label="File list">
+          {files.length > 0 && (
+            <InputGroup className="px-1 pb-1">
+              <InputGroupAddon>
+                <Search aria-hidden="true" />
+              </InputGroupAddon>
+              <Input
+                type="search"
+                value={fileSearch}
+                onChange={(event) => setFileSearch(event.target.value)}
+                placeholder="Filter files"
+                aria-label="Filter project files"
+                className="h-8 bg-background/70 pl-8 text-xs"
+              />
+            </InputGroup>
+          )}
+
           {files.length === 0 && !isUploading && (
             <button
               type="button"
@@ -242,48 +285,87 @@ export function ProjectFilesPanel({
             </div>
           )}
 
-          {files.map((f) => {
+          {files.length > 0 && filteredFiles.length === 0 && (
+            <p className="px-2 py-4 text-center text-xs text-muted-foreground">
+              No files match this filter.
+            </p>
+          )}
+
+          {filteredFiles.map((f) => {
             const isSelected = selectedFileId === f.id;
             return (
-              <div
-                key={f.id}
-                className={`group flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-all duration-150 cursor-pointer border ${
-                  isSelected
-                    ? "bg-[var(--accent-purple)]/15 border-[var(--accent-purple)]/30 text-foreground font-medium shadow-sm"
-                    : "border-transparent text-muted-foreground hover:bg-card/50 hover:text-foreground hover:border-border/30"
-                }`}
-                onClick={() => onSelectFile(f.id)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") onSelectFile(f.id); }}
-                aria-pressed={isSelected}
-              >
-                {fileIcon(f.file_type, f.filename)}
-                <div className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate text-xs font-medium text-foreground/90 font-mono" title={f.filename}>
-                    {f.filename}
-                  </span>
-                  <span className="text-[10px] text-muted-foreground/60 font-mono">
-                    {formatSize(f.size_bytes)}
-                  </span>
-                </div>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <button
-                      type="button"
-                      className="ml-auto flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground/40 hover:text-[var(--color-error-red)] hover:bg-[var(--color-error-red)]/10 opacity-0 group-hover:opacity-100 transition-all duration-150 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-error-red)]/50"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onDeleteFile(f.id);
-                      }}
-                      aria-label={`Delete ${f.filename}`}
-                    >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="right">Delete {f.filename}</TooltipContent>
-                </Tooltip>
-              </div>
+              <ContextMenu key={f.id}>
+                <ContextMenuTrigger asChild>
+                  <div
+                    className={`group flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left transition-all duration-150 cursor-pointer border ${
+                      isSelected
+                        ? "bg-accent border-border text-foreground font-medium shadow-sm"
+                        : "border-transparent text-muted-foreground hover:bg-card/50 hover:text-foreground hover:border-border/30"
+                    }`}
+                    onClick={() => onSelectFile(f.id)}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") onSelectFile(f.id);
+                    }}
+                    aria-pressed={isSelected}
+                  >
+                    {fileIcon(f.file_type, f.filename)}
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <HoverCard openDelay={250}>
+                        <HoverCardTrigger asChild>
+                          <span
+                            className="truncate text-xs font-medium text-foreground/90 font-mono"
+                            title={f.filename}
+                          >
+                            {f.filename}
+                          </span>
+                        </HoverCardTrigger>
+                        <HoverCardContent align="start" className="w-56 space-y-1.5">
+                          <p className="break-all font-mono text-xs font-medium">{f.filename}</p>
+                          <p className="text-xs text-muted-foreground">
+                            {f.file_type === "log" ? "Diagnostic log" : "Source file"}
+                          </p>
+                          <p className="text-xs text-muted-foreground">{formatSize(f.size_bytes)}</p>
+                        </HoverCardContent>
+                      </HoverCard>
+                      <span className="text-[10px] text-muted-foreground/60 font-mono">
+                        {formatSize(f.size_bytes)}
+                      </span>
+                    </div>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <button
+                          type="button"
+                          className="ml-auto flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground/40 hover:text-[var(--color-error-red)] hover:bg-[var(--color-error-red)]/10 opacity-0 group-hover:opacity-100 transition-all duration-150 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-error-red)]/50"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteFile(f.id);
+                          }}
+                          aria-label={`Delete ${f.filename}`}
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </TooltipTrigger>
+                      <TooltipContent side="right">Delete {f.filename}</TooltipContent>
+                    </Tooltip>
+                  </div>
+                </ContextMenuTrigger>
+                <ContextMenuContent>
+                  <ContextMenuItem onSelect={() => onSelectFile(f.id)}>
+                    <FileCode />
+                    Open {f.filename}
+                  </ContextMenuItem>
+                  <ContextMenuSeparator />
+                  <ContextMenuItem
+                    variant="destructive"
+                    onSelect={() => onDeleteFile(f.id)}
+                  >
+                    <Trash2 />
+                    Delete file
+                  </ContextMenuItem>
+                </ContextMenuContent>
+              </ContextMenu>
             );
           })}
         </nav>
@@ -309,9 +391,15 @@ export function ProjectFilesPanel({
         {/* Sessions list */}
         <nav className="flex-1 overflow-y-auto p-1.5 space-y-0.5" aria-label="Session list">
           {sessions.length === 0 ? (
-            <div className="p-4 text-center text-xs text-muted-foreground/50">
-              No sessions recorded yet.
-            </div>
+            <Empty className="min-h-32 gap-2 border-0 p-4 text-muted-foreground">
+              <EmptyMedia variant="icon">
+                <History className="size-4" />
+              </EmptyMedia>
+              <EmptyTitle className="text-xs font-medium">No sessions yet</EmptyTitle>
+              <EmptyDescription className="text-[11px]">
+                Analyze a project to create its first diagnostic session.
+              </EmptyDescription>
+            </Empty>
           ) : (
             sessions.map((s) => {
               const isActive = activeSessionId === s.id;

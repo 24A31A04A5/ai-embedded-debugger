@@ -1,10 +1,13 @@
 "use client";
 
+// Force dynamic rendering - this page fetches live data from API
+export const dynamic = "force-dynamic";
+
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import {
   ArrowRight,
-  Bug,
   ChevronDown,
   ChevronRight,
   Cpu,
@@ -28,6 +31,7 @@ import { SampleProjectCard } from "@/components/ai/SampleProjectData";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   Card,
   CardContent,
@@ -37,14 +41,6 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -52,7 +48,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Sheet,
@@ -61,6 +57,13 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
+import {
+  NavigationMenu,
+  NavigationMenuItem,
+  NavigationMenuLink,
+  NavigationMenuList,
+} from "@/components/ui/navigation-menu";
+import { CreateProjectDialog } from "@/components/workspace/CreateProjectDialog";
 import { Show, SignInButton, UserButton, useAuth, useUser } from "@clerk/nextjs";
 import {
   useApiClient,
@@ -117,53 +120,60 @@ function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   return (
-    <header className="fixed top-0 left-0 right-0 z-50 border-b border-border/40 bg-[oklch(0.13_0.015_260/0.85)] backdrop-blur-xl">
-      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6">
+    <header className="fixed top-0 left-0 right-0 z-50 border-b border-border/60 bg-background/90 backdrop-blur-xl">
+      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
         {/* Brand / Logo */}
-        <Link href="/" className="flex items-center gap-2.5 shrink-0 group" aria-label="AI Embedded Debugger Home">
-          <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-[var(--accent-purple)] to-[var(--accent-indigo)] shadow-sm shadow-[var(--accent-purple)]/25 border border-purple-400/30 transition-transform duration-200 group-hover:scale-105">
-            <Bug className="h-4 w-4 text-white" />
-          </div>
-          <span className="font-semibold tracking-tight text-foreground flex items-center gap-1.5">
-            <span className="rounded bg-[var(--accent-purple)]/20 px-1.5 py-0.5 text-[10px] font-bold text-purple-200 border border-[var(--accent-purple)]/30 tracking-wide">
-              AI
-            </span>
-            <span className="text-[14px] sm:text-[15px] text-foreground/95">
-              Embedded Debugger
-            </span>
+        <Link
+          href="/"
+          className="group flex min-w-0 items-center gap-2"
+          aria-label="AI Embedded Debugger Home"
+        >
+          <Image
+            src="/brand/ai-embedded-debugger-logo.png"
+            alt=""
+            width={1536}
+            height={1024}
+            priority
+            sizes="(max-width: 640px) 42px, 54px"
+            className="h-8 w-auto shrink-0 object-contain sm:h-9"
+          />
+          <span className="max-w-[128px] truncate text-[11px] font-semibold tracking-tight text-foreground sm:max-w-[180px] sm:text-sm">
+            AI Embedded Debugger
           </span>
         </Link>
 
         {/* Desktop Nav Links */}
-        <nav className="hidden items-center gap-1 md:flex" aria-label="Main navigation">
-          <a
-            href="#bento-dashboard"
-            className="rounded-md px-3 py-1.5 text-xs sm:text-sm font-medium text-foreground bg-white/5 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
-          >
-            Dashboard
-          </a>
-          <a
-            href="#problem"
-            className="rounded-md px-3 py-1.5 text-xs sm:text-sm font-medium text-muted-foreground transition-all hover:bg-white/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
-          >
-            Capabilities
-          </a>
-          <a
-            href="#how-it-works"
-            className="rounded-md px-3 py-1.5 text-xs sm:text-sm font-medium text-muted-foreground transition-all hover:bg-white/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
-          >
-            Architecture
-          </a>
-          <a
-            href="#demo"
-            className="rounded-md px-3 py-1.5 text-xs sm:text-sm font-medium text-muted-foreground transition-all hover:bg-white/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
-          >
-            Diagnostic Demo
-          </a>
-        </nav>
+        <NavigationMenu
+          viewport={false}
+          aria-label="Main navigation"
+          className="hidden lg:flex"
+        >
+          <NavigationMenuList className="gap-1">
+            {[
+              ["#bento-dashboard", "Dashboard"],
+              ["#problem", "Capabilities"],
+              ["#how-it-works", "Architecture"],
+              ["#demo", "Diagnostic Demo"],
+            ].map(([href, label], index) => (
+              <NavigationMenuItem key={href}>
+                <NavigationMenuLink
+                  href={href}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm ${
+                    index === 0
+                      ? "bg-accent text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {label}
+                </NavigationMenuLink>
+              </NavigationMenuItem>
+            ))}
+          </NavigationMenuList>
+        </NavigationMenu>
 
         {/* Action Controls */}
         <div className="flex items-center gap-2 sm:gap-3">
+          <ThemeToggle />
           <Show when="signed-out">
             <SignInButton mode="modal">
               <Button variant="ghost" size="sm" className="hidden text-xs sm:text-sm sm:inline-flex text-muted-foreground hover:text-foreground">
@@ -178,13 +188,13 @@ function Navbar() {
           </Show>
           <Show when="signed-in">
             <Button variant="ai" size="sm" className="hidden text-xs sm:text-sm sm:inline-flex shadow-sm" asChild>
-              <Link href="/workspace">Open Workspace</Link>
+              <Link href="/workspace" prefetch={false}>Open Workspace</Link>
             </Button>
             <UserButton />
           </Show>
 
           {/* Mobile Sheet Navigation */}
-          <div className="md:hidden">
+          <div className="lg:hidden">
             <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
               <SheetTrigger asChild>
                 <Button
@@ -196,13 +206,17 @@ function Navbar() {
                   <Menu className="h-4 w-4" />
                 </Button>
               </SheetTrigger>
-              <SheetContent side="right" className="w-[280px] sm:w-[320px] bg-[oklch(0.13_0.015_260/0.95)] backdrop-blur-2xl border-border/60 p-6 flex flex-col justify-between">
+              <SheetContent side="right" className="w-[280px] sm:w-[320px] bg-background/95 backdrop-blur-2xl border-border/60 p-6 flex flex-col justify-between">
                 <div>
                   <SheetHeader className="text-left pb-4 border-b border-border/40">
                     <SheetTitle className="flex items-center gap-2">
-                      <div className="flex h-6 w-6 items-center justify-center rounded-md bg-gradient-to-br from-[var(--accent-purple)] to-[var(--accent-indigo)]">
-                        <Bug className="h-3.5 w-3.5 text-white" />
-                      </div>
+                      <Image
+                        src="/brand/ai-embedded-debugger-logo.png"
+                        alt=""
+                        width={1536}
+                        height={1024}
+                        className="h-7 w-auto shrink-0 object-contain"
+                      />
                       <span className="text-sm font-semibold text-foreground">
                         AI Embedded Debugger
                       </span>
@@ -211,28 +225,28 @@ function Navbar() {
                   <nav className="flex flex-col gap-2 pt-4" aria-label="Mobile navigation">
                     <a
                       href="#bento-dashboard"
-                      className="rounded-lg px-3 py-2.5 text-sm font-medium text-foreground bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
+                      className="rounded-lg px-3 py-2.5 text-sm font-medium text-foreground bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
                       onClick={() => setMobileMenuOpen(false)}
                     >
                       Dashboard
                     </a>
                     <a
                       href="#problem"
-                      className="rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
+                      className="rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
                       onClick={() => setMobileMenuOpen(false)}
                     >
                       Capabilities
                     </a>
                     <a
                       href="#how-it-works"
-                      className="rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
+                      className="rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
                       onClick={() => setMobileMenuOpen(false)}
                     >
                       Architecture
                     </a>
                     <a
                       href="#demo"
-                      className="rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
+                      className="rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
                       onClick={() => setMobileMenuOpen(false)}
                     >
                       Diagnostic Demo
@@ -255,7 +269,7 @@ function Navbar() {
                   </Show>
                   <Show when="signed-in">
                     <Button variant="ai" size="sm" className="w-full justify-center text-sm" asChild>
-                      <Link href="/workspace" onClick={() => setMobileMenuOpen(false)}>
+                      <Link href="/workspace" prefetch={false} onClick={() => setMobileMenuOpen(false)}>
                         Open Workspace
                       </Link>
                     </Button>
@@ -267,90 +281,6 @@ function Navbar() {
         </div>
       </div>
     </header>
-  );
-}
-
-/* ────────────────────────────────────────────────────────────
-   Create Project Dialog
-   ──────────────────────────────────────────────────────────── */
-
-function CreateProjectDialog({
-  open,
-  onOpenChange,
-  onCreate,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onCreate: (name: string, description?: string) => Promise<void>;
-}) {
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    setSubmitting(true);
-    try {
-      await onCreate(name.trim(), description.trim() || undefined);
-      setName("");
-      setDescription("");
-      onOpenChange(false);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Create Debugging Project</DialogTitle>
-          <DialogDescription>
-            Organize firmware code, reference datasheets, and error diagnosis sessions.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4 pt-2">
-          <div className="space-y-1.5">
-            <label htmlFor="bento-proj-name" className="text-xs font-medium text-foreground">
-              Project Name
-            </label>
-            <Input
-              id="bento-proj-name"
-              placeholder="e.g., ESP32-S3 Motor Controller"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-              autoFocus
-            />
-          </div>
-          <div className="space-y-1.5">
-            <label htmlFor="bento-proj-desc" className="text-xs font-medium text-foreground">
-              Description (Optional)
-            </label>
-            <Input
-              id="bento-proj-desc"
-              placeholder="e.g., FreeRTOS firmware debugging with CAN bus"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-          </div>
-          <DialogFooter className="pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-              disabled={submitting}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" variant="ai" disabled={submitting || !name.trim()}>
-              {submitting ? "Creating..." : "Create Project"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   );
 }
 
@@ -458,13 +388,9 @@ function BentoDashboard() {
   }, [activeProjectId, isSignedIn, api]);
 
   const handleCreateProject = async (name: string, description?: string) => {
-    try {
-      const newProj = await api.createProject(name, description);
-      setProjects((prev) => [newProj, ...prev]);
-      setActiveProjectId(newProj.id);
-    } catch (e) {
-      console.error("Failed to create project", e);
-    }
+    const newProj = await api.createProject(name, description);
+    setProjects((prev) => [newProj, ...prev]);
+    setActiveProjectId(newProj.id);
   };
 
   const activeProject = projects.find((p) => p.id === activeProjectId);
@@ -483,13 +409,26 @@ function BentoDashboard() {
               v0.1.0-beta
             </span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground font-display">
-            {isSignedIn && user?.firstName ? (
-              <>Welcome back, <span className="gradient-text-accent">{user.firstName}</span></>
-            ) : (
-              <>AI Embedded <span className="gradient-text-accent">Diagnostic Platform</span></>
+          <div className="flex items-center gap-3">
+            {isSignedIn && user && (
+              <Avatar size="sm" className="ring-1 ring-border">
+                <AvatarImage
+                  src={user.imageUrl}
+                  alt={`${user.firstName || "User"} profile`}
+                />
+                <AvatarFallback>
+                  {(user.firstName || user.username || "U").slice(0, 2).toUpperCase()}
+                </AvatarFallback>
+              </Avatar>
             )}
-          </h1>
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground font-display">
+              {isSignedIn && user?.firstName ? (
+                <>Welcome back, <span className="gradient-text-accent">{user.firstName}</span></>
+              ) : (
+                <>AI Embedded <span className="gradient-text-accent">Diagnostic Platform</span></>
+              )}
+            </h1>
+          </div>
           <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
             Real-time firmware diagnostic engine, RAG datasheet grounding, and session management.
           </p>
@@ -503,14 +442,14 @@ function BentoDashboard() {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-8 gap-2 px-3 text-xs font-medium border-border/60 bg-card/60 hover:bg-white/5"
+                  className="h-8 gap-2 px-3 text-xs font-medium border-border/60 bg-card/60 hover:bg-accent/60"
                 >
                   <FolderOpen className="h-3.5 w-3.5 text-[var(--accent-purple)] shrink-0" />
                   <span className="max-w-[140px] truncate">{activeProject ? activeProject.name : "Select Project"}</span>
                   <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-56 bg-[oklch(0.16_0.015_260/0.95)] backdrop-blur-xl border-border/80">
+              <DropdownMenuContent align="end" className="w-56 bg-popover/95 backdrop-blur-xl border-border/80">
                 <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
                   Active Projects
                 </DropdownMenuLabel>
@@ -546,7 +485,7 @@ function BentoDashboard() {
               variant="outline"
               size="sm"
               onClick={() => setCreateDialogOpen(true)}
-              className="h-8 gap-1.5 text-xs border-border/60 hover:bg-white/5"
+              className="h-8 gap-1.5 text-xs border-border/60 hover:bg-accent/60"
             >
               <Plus className="h-3.5 w-3.5 text-[var(--accent-purple)]" />
               <span>New Project</span>
@@ -554,7 +493,7 @@ function BentoDashboard() {
           )}
 
           <Button variant="ai" size="sm" asChild className="h-8 shadow-sm">
-            <Link href="/workspace">
+            <Link href="/workspace" prefetch={false}>
               <span>Open Workspace</span>
               <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
             </Link>
@@ -615,13 +554,13 @@ function BentoDashboard() {
           <CardFooter className="pt-2 flex flex-wrap items-center justify-between gap-3 relative z-10 border-t border-border/40">
             <div className="flex items-center gap-2">
               <Button variant="ai-glow" size="sm" asChild className="hover:scale-[1.02] active:scale-[0.98] transition-transform">
-                <Link href="/workspace">
+                <Link href="/workspace" prefetch={false}>
                   <span>Start Debugging</span>
                   <ArrowRight className="ml-1.5 h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:group-hover:translate-x-0" />
                 </Link>
               </Button>
               <Button variant="outline" size="sm" asChild className="hidden sm:inline-flex hover:bg-white/5 active:scale-[0.98]">
-                <Link href="/workspace">Open Full IDE</Link>
+                <Link href="/workspace" prefetch={false}>Open Full IDE</Link>
               </Button>
             </div>
             <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
@@ -678,7 +617,7 @@ function BentoDashboard() {
 
             <div className="flex items-center justify-between p-2 rounded-lg bg-card/60 border border-border/40 hover:border-border/70 transition-colors">
               <span className="text-muted-foreground">RAG Vector Index</span>
-              <Badge variant="outline" className="text-[10px] border-[var(--accent-purple)]/40 text-purple-300">
+              <Badge variant="outline" className="text-[10px] border-border text-muted-foreground">
                 ChromaDB Active
               </Badge>
             </div>
@@ -773,7 +712,7 @@ function BentoDashboard() {
 
           <CardFooter className="pt-2 border-t border-border/30 flex items-center justify-between text-[11px] text-muted-foreground">
             <span>{activeProject ? activeProject.name : "None selected"}</span>
-            <Link href="/workspace" className="text-[var(--accent-purple)] hover:underline flex items-center gap-1 group">
+            <Link href="/workspace" prefetch={false} className="text-[var(--accent-purple)] hover:underline flex items-center gap-1 group">
               <span>IDE Files</span>
               <ChevronRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform motion-reduce:group-hover:translate-x-0" />
             </Link>
@@ -812,7 +751,7 @@ function BentoDashboard() {
                 <p className="text-muted-foreground">No sessions for this project yet.</p>
                 <p className="text-[11px] text-muted-foreground/70 mt-0.5 mb-2">Paste compiler errors in the workspace to record diagnostics.</p>
                 <Button variant="ai-outline" size="sm" asChild className="text-xs">
-                  <Link href="/workspace">Start Session</Link>
+                  <Link href="/workspace" prefetch={false}>Start Session</Link>
                 </Button>
               </div>
             ) : (
@@ -820,7 +759,8 @@ function BentoDashboard() {
                 <Link
                   key={s.id}
                   href="/workspace"
-                  className="flex items-center justify-between p-2.5 rounded-lg bg-card/40 border border-border/40 hover:border-[var(--accent-purple)]/40 hover:bg-white/5 transition-all text-left group active:scale-[0.99]"
+                  prefetch={false}
+                  className="flex items-center justify-between p-2.5 rounded-lg bg-card/40 border border-border/40 hover:border-foreground/30 hover:bg-accent/40 transition-all text-left group active:scale-[0.99]"
                 >
                   <div className="min-w-0 flex-1 pr-2">
                     <p className="font-medium text-foreground/90 truncate group-hover:text-[var(--accent-purple)] transition-colors">
@@ -841,7 +781,7 @@ function BentoDashboard() {
 
           <CardFooter className="pt-2 border-t border-border/30 flex items-center justify-between text-[11px] text-muted-foreground">
             <span>Synchronized with cloud</span>
-            <Link href="/workspace" className="text-[var(--accent-purple)] hover:underline flex items-center gap-1 group">
+            <Link href="/workspace" prefetch={false} className="text-[var(--accent-purple)] hover:underline flex items-center gap-1 group">
               <span>Open in Workspace</span>
               <ChevronRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform motion-reduce:group-hover:translate-x-0" />
             </Link>
@@ -867,7 +807,7 @@ function BentoDashboard() {
               asChild
               className="w-full justify-start gap-2 h-9 text-xs border-border/60 hover:border-[var(--accent-purple)]/50 hover:bg-[var(--accent-purple)]/10 active:scale-[0.99] transition-all"
             >
-              <Link href="/workspace">
+              <Link href="/workspace" prefetch={false}>
                 <Zap className="h-3.5 w-3.5 text-[var(--accent-purple)]" />
                 <span>New Debug Session</span>
               </Link>
@@ -879,7 +819,7 @@ function BentoDashboard() {
               asChild
               className="w-full justify-start gap-2 h-9 text-xs border-border/60 hover:border-[var(--color-emerald)]/50 hover:bg-[var(--color-emerald)]/10 active:scale-[0.99] transition-all"
             >
-              <Link href="/workspace">
+              <Link href="/workspace" prefetch={false}>
                 <FileCode className="h-3.5 w-3.5 text-[var(--color-emerald)]" />
                 <span>Upload Firmware (.c, .ino)</span>
               </Link>
@@ -891,7 +831,7 @@ function BentoDashboard() {
               asChild
               className="w-full justify-start gap-2 h-9 text-xs border-border/60 hover:border-[var(--color-info-blue)]/50 hover:bg-[var(--color-info-blue)]/10 active:scale-[0.99] transition-all"
             >
-              <Link href="/workspace">
+              <Link href="/workspace" prefetch={false}>
                 <FileText className="h-3.5 w-3.5 text-[var(--color-info-blue)]" />
                 <span>Upload Datasheet (.pdf)</span>
               </Link>
@@ -903,7 +843,7 @@ function BentoDashboard() {
               asChild
               className="w-full justify-start gap-2 h-9 text-xs border-border/60 hover:bg-white/5 active:scale-[0.99] transition-all"
             >
-              <Link href="/workspace">
+              <Link href="/workspace" prefetch={false}>
                 <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" />
                 <span>Open IDE Workspace</span>
               </Link>
@@ -991,7 +931,7 @@ function BentoDashboard() {
 
           <CardFooter className="pt-2 border-t border-border/30 text-[11px] text-muted-foreground flex items-center justify-between">
             <span>Grounded on ChromaDB + Neon PostgreSQL</span>
-            <Link href="/workspace" className="text-[var(--accent-purple)] hover:underline flex items-center gap-1">
+            <Link href="/workspace" prefetch={false} className="text-[var(--accent-purple)] hover:underline flex items-center gap-1">
               <span>Manage Repository</span>
               <ChevronRight className="h-3 w-3" />
             </Link>
@@ -1032,7 +972,7 @@ function BentoDashboard() {
                   Upload MCU technical reference manuals (PDF) to ground fixes in register maps.
                 </p>
                 <Button variant="outline" size="sm" asChild className="text-xs">
-                  <Link href="/workspace">Upload Datasheet</Link>
+                  <Link href="/workspace" prefetch={false}>Upload Datasheet</Link>
                 </Button>
               </div>
             ) : (
@@ -1058,7 +998,7 @@ function BentoDashboard() {
 
           <CardFooter className="pt-2 border-t border-border/30 text-[11px] text-muted-foreground flex items-center justify-between">
             <span>RAG context auto-injected during diagnosis</span>
-            <Link href="/workspace" className="text-[var(--accent-purple)] hover:underline flex items-center gap-1 group">
+            <Link href="/workspace" prefetch={false} className="text-[var(--accent-purple)] hover:underline flex items-center gap-1 group">
               <span>Upload Manual</span>
               <ChevronRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform motion-reduce:group-hover:translate-x-0" />
             </Link>
@@ -1148,7 +1088,7 @@ function InteractiveDemoReference() {
           </p>
           <div className="mt-6 flex items-center gap-3">
             <Button variant="ai" size="sm" asChild>
-              <Link href="/workspace">
+              <Link href="/workspace" prefetch={false}>
                 <span>Try in Workspace</span>
                 <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
               </Link>
@@ -1214,13 +1154,17 @@ function SampleProjectDemo() {
 
 function Footer() {
   return (
-    <footer className="border-t border-border/40 bg-[oklch(0.11_0.015_260)]">
+    <footer className="border-t border-border/60 bg-muted/40">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 py-8">
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">
-            <div className="flex h-5 w-5 items-center justify-center rounded bg-gradient-to-br from-[var(--accent-purple)] to-[var(--accent-indigo)]">
-              <Bug className="h-3 w-3 text-white" />
-            </div>
+            <Image
+              src="/brand/ai-embedded-debugger-logo.png"
+              alt=""
+              width={1536}
+              height={1024}
+              className="h-7 w-auto shrink-0 object-contain"
+            />
             <span className="text-xs font-semibold text-foreground">
               AI Embedded Debugger
             </span>

@@ -9,12 +9,23 @@ import {
   PlayCircle,
   RotateCcw,
   StopCircle,
+  Terminal,
+  Database,
+  Activity,
+  Settings,
+  X,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
 import { CodeEditor } from "@/components/CodeEditor";
+import {
+  Tooltip,
+  TooltipTrigger,
+  TooltipContent,
+} from "@/components/ui/tooltip";
 
 import {
   type MockSerialConfig,
@@ -30,7 +41,7 @@ import {
 
 // Simple inline Label component
 const Label = ({ children, ...props }: React.LabelHTMLAttributes<HTMLLabelElement>) => (
-  <label className="text-xs font-medium text-muted-foreground leading-none" {...props}>
+  <label className="text-xs font-medium text-muted-foreground/70 leading-none" {...props}>
     {children}
   </label>
 );
@@ -278,156 +289,232 @@ export function SerialMonitor({
 
   return (
     <div className={`flex flex-col h-full ${className}`}>
-      {/* Connection Controls */}
+      {/* Premium Connection Header */}
       <div className="flex items-center justify-between p-3 bg-muted/30 border-b border-border/30">
-        <div className="flex items-center gap-3">
-          <div className="text-sm">
-            <div className="font-medium text-foreground">{portInfo}</div>
-            <div className="text-xs text-muted-foreground">
-              {isListening ? "Streaming..." : "Stopped"}
-            </div>
-          </div>
-
+        {/* Device Info Section */}
+        <div className="flex flex-col gap-1 min-w-0">
           <div className="flex items-center gap-2">
-            <Label htmlFor="baud-rate" className="text-xs mr-1">Baud:</Label>
+            <Terminal className="h-4 w-4 text-[var(--accent-purple)] shrink-0" />
+            <span className="text-xs font-semibold text-foreground font-mono tracking-wider">
+              SERIAL MONITOR
+            </span>
+          </div>
+          <div className="flex items-center gap-3 text-xs text-muted-foreground/70">
+            <span className="font-medium text-foreground">{portInfo}</span>
+            <Badge variant="outline" className="text-xs px-2 py-0 h-5 font-mono">
+              {isListening ? "Active" : "Idle"}
+            </Badge>
+          </div>
+        </div>
+
+        {/* Configuration Section */}
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1.5">
+            <Database className="h-3 w-3 text-muted-foreground/60" />
+            <Label htmlFor="baud-rate" className="text-xs text-muted-foreground/70">Baud:</Label>
             <Input
               id="baud-rate"
               type="number"
               value={baudRate}
               onChange={(e) => setBaudRate(Number(e.target.value))}
-              className="w-20 h-6 text-xs"
+              className="w-16 h-6 text-xs text-center"
               disabled={isListening || (!isMockMode && !!connection)}
             />
-            <span className="text-xs text-muted-foreground">bps</span>
+            <span className="text-xs text-muted-foreground/60">bps</span>
           </div>
 
           {isMockMode && (
-            <>
-              <Label htmlFor="output-rate" className="text-xs mr-1">Rate:</Label>
+            <div className="flex items-center gap-1.5">
+              <Activity className="h-3 w-3 text-muted-foreground/60" />
+              <Label htmlFor="output-rate" className="text-xs text-muted-foreground/70">Rate:</Label>
               <Input
                 id="output-rate"
                 type="number"
                 value={outputRate}
                 onChange={(e) => setOutputRate(Number(e.target.value))}
-                className="w-16 h-6 text-xs"
+                className="w-12 h-6 text-xs text-center"
               />
-              <span className="text-xs text-muted-foreground">msg/s</span>
-            </>
+              <span className="text-xs text-muted-foreground/60">msg/s</span>
+            </div>
           )}
         </div>
 
-        <div className="flex items-center gap-2">
+        {/* Connection Action Buttons */}
+        <div className="flex items-center gap-1.5">
           {!isMockMode && (
             <>
               {!isListening ? (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={connection ? handleDisconnect : handleConnect}
-                  className="h-7 px-3 text-xs"
-                >
-                  {connection ? "Disconnect" : "Connect Device"}
-                </Button>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={connection ? handleDisconnect : handleConnect}
+                      className="h-7 px-3 text-xs font-mono"
+                    >
+                      {connection ? (
+                        <>
+                          <X className="h-3 w-3 mr-1" />
+                          Disconnect
+                        </>
+                      ) : (
+                        <>
+                          <Activity className="h-3 w-3 mr-1" />
+                          Connect Device
+                        </>
+                      )}
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">
+                    {connection ? "Disconnect from serial device" : "Connect to serial device via Web Serial API"}
+                  </TooltipContent>
+                </Tooltip>
               ) : (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={handleDisconnect}
-                  className="h-7 px-3 text-xs"
-                >
-                  Disconnect
-                </Button>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={handleDisconnect}
+                      className="h-7 px-3 text-xs font-mono"
+                    >
+                      <X className="h-3 w-3 mr-1" />
+                      Disconnect
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">Disconnect from serial device</TooltipContent>
+                </Tooltip>
               )}
             </>
           )}
 
           {isListening && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={handleStop}
-              className="h-7 px-2 text-xs"
-            >
-              <StopCircle className="h-3 w-3 mr-1" />
-              Stop
-            </Button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={handleStop}
+                  className="h-7 px-2 text-xs font-mono hover:bg-accent/50"
+                >
+                  <StopCircle className="h-3 w-3 mr-1" />
+                  Stop
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Stop streaming data</TooltipContent>
+            </Tooltip>
           )}
 
           {!isListening && connection && (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={handleStart}
-              className="h-7 px-2 text-xs"
-            >
-              <PlayCircle className="h-3 w-3 mr-1" />
-              Start
-            </Button>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  onClick={handleStart}
+                  className="h-7 px-2 text-xs font-mono hover:bg-accent/50"
+                >
+                  <PlayCircle className="h-3 w-3 mr-1" />
+                  Start
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">Start streaming data</TooltipContent>
+            </Tooltip>
           )}
         </div>
       </div>
 
-      {/* Action Buttons */}
-      <div className="flex items-center gap-1 p-2 bg-muted/20 border-b border-border/30">
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={handleClear}
-          className="h-6 px-2 text-xs"
-          disabled={!bufferRef.current}
-        >
-          <RotateCcw className="h-3 w-3 mr-1" />
-          Clear
-        </Button>
+      {/* Premium Action Toolbar */}
+      <div className="flex items-center gap-1.5 p-2 bg-muted/20 border-b border-border/30">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={handleClear}
+              className="h-7 px-2.5 text-xs font-mono hover:bg-accent/50"
+              disabled={!bufferRef.current}
+            >
+              <RotateCcw className="h-3 w-3 mr-1" />
+              Clear
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">Clear all output (Ctrl+L)</TooltipContent>
+        </Tooltip>
 
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={handleCopy}
-          className="h-6 px-2 text-xs"
-          disabled={!bufferRef.current}
-        >
-          <Copy className="h-3 w-3 mr-1" />
-          Copy
-        </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={handleCopy}
+              className="h-7 px-2.5 text-xs font-mono hover:bg-accent/50"
+              disabled={!bufferRef.current}
+            >
+              <Copy className="h-3 w-3 mr-1" />
+              Copy
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">Copy output to clipboard (Ctrl+C)</TooltipContent>
+        </Tooltip>
 
-        <Button
-          size="sm"
-          variant="ghost"
-          onClick={handleDownload}
-          className="h-6 px-2 text-xs"
-          disabled={!bufferRef.current}
-        >
-          <FileDown className="h-3 w-3 mr-1" />
-          Save
-        </Button>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={handleDownload}
+              className="h-7 px-2.5 text-xs font-mono hover:bg-accent/50"
+              disabled={!bufferRef.current}
+            >
+              <FileDown className="h-3 w-3 mr-1" />
+              Save
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">Download output as .txt file</TooltipContent>
+        </Tooltip>
 
         <div className="flex-1" />
 
         {isMockMode && (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={handleTriggerCrash}
-            className="h-6 px-2 text-xs"
-            title="Simulate crash for testing"
-          >
-            <Heart className="h-3 w-3 text-red-500 mr-1" />
-            Trigger Crash
-          </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={handleTriggerCrash}
+                className="h-7 px-2.5 text-xs font-mono hover:bg-accent/50"
+                title="Simulate crash for testing"
+              >
+                <Badge variant="destructive" className="h-4 px-1.5 text-xs flex items-center gap-1">
+                  <Heart className="h-3 w-3 text-red-500" />
+                  <span>Crash</span>
+                </Badge>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">Trigger crash scenario for testing</TooltipContent>
+          </Tooltip>
         )}
 
         {bufferRef.current && (
-          <Button
-            size="sm"
-            variant="ghost"
-            onClick={handleAnalyzeCrash}
-            className="h-6 px-2 text-xs"
-            title="Analyze crash log"
-          >
-            <Code className="h-3 w-3 mr-1" />
-            Analyze
-          </Button>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={handleAnalyzeCrash}
+                className="h-7 px-2.5 text-xs font-mono hover:bg-accent/50"
+                title="Analyze crash log"
+              >
+                <Code className="h-3 w-3 mr-1" />
+                <Badge variant="ai" className="h-4 px-1.5 text-xs flex items-center gap-1">
+                  <Settings className="h-3 w-3" />
+                  <span>Analyze</span>
+                </Badge>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom">Analyze crash log with AI</TooltipContent>
+          </Tooltip>
         )}
       </div>
 
