@@ -65,8 +65,12 @@ def in_memory_storage() -> InMemoryStorageService:
     return InMemoryStorageService()
 
 
+@pytest.mark.parametrize("filename", ["main.c", "sketch.ino", "script.py"])
 def test_upload_file_success(
-    mock_user: User, mock_project: Project, in_memory_storage: InMemoryStorageService
+    mock_user: User,
+    mock_project: Project,
+    in_memory_storage: InMemoryStorageService,
+    filename: str,
 ) -> None:
     mock_db = MagicMock()
 
@@ -92,11 +96,11 @@ def test_upload_file_success(
         file_content = b"#include <stdio.h>\nvoid setup() {}"
         response = client.post(
             f"/v1/projects/{mock_project.id}/files/upload",
-            files={"file": ("main.c", io.BytesIO(file_content), "text/x-c")},
+            files={"file": (filename, io.BytesIO(file_content), "text/plain")},
         )
         assert response.status_code == 201
         data = response.json()
-        assert data["filename"] == "main.c"
+        assert data["filename"] == filename
         assert data["file_type"] == "code"
         assert data["size_bytes"] == len(file_content)
         assert data["download_url"] is not None

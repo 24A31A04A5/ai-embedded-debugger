@@ -9,6 +9,8 @@ from pathlib import Path
 _SECRET_PATTERNS: list[tuple[re.Pattern[str], str]] = [
     # Google / Gemini API keys (starts with AIzaSy...)
     (re.compile(r"AIzaSy[A-Za-z0-9_-]{33}"), "[REDACTED_GEMINI_KEY]"),
+    # Groq API keys
+    (re.compile(r"\bgsk_[A-Za-z0-9_-]{20,}\b"), "[REDACTED_GROQ_KEY]"),
     # Generic api_key= / key= query parameters or assignments
     (
         re.compile(r"(api[_-]?key\s*[:=]\s*['\"]?)[A-Za-z0-9_\-\.]{8,}['\"]?", re.IGNORECASE),

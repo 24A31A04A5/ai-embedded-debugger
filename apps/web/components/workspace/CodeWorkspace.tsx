@@ -7,6 +7,7 @@ import {
   Eye,
   FileDown,
   FileCode,
+  FolderOpen,
   Loader2,
   MoreHorizontal,
   PanelBottom,
@@ -56,6 +57,9 @@ interface CodeWorkspaceProps {
   onAnalyze?: () => void;
   isAnalyzing?: boolean;
   canAnalyze?: boolean;
+  analyzeDisabledReason?: string;
+  onOpenFiles?: () => void;
+  language?: string;
   onPreviewFix?: () => void;
   canPreviewFix?: boolean;
   onApplyFix?: () => void;
@@ -80,6 +84,9 @@ export function CodeWorkspace({
   onAnalyze,
   isAnalyzing = false,
   canAnalyze = false,
+  analyzeDisabledReason,
+  onOpenFiles,
+  language = "c",
   onPreviewFix,
   canPreviewFix = false,
   onApplyFix,
@@ -114,8 +121,7 @@ export function CodeWorkspace({
   // Compute real metrics from actual code
   const lineCount = value ? value.split("\n").length : 0;
   const charCount = value ? value.length : 0;
-  const isCpp = activeFileName.endsWith(".cpp") || activeFileName.endsWith(".hpp");
-
+  const isCpp = language === "cpp";
   return (
     <div id="workspace-code-editor" className={`relative flex min-w-0 flex-1 flex-col overflow-hidden border border-border/60 bg-background ${className}`}>
       {/* Editor Tab Framing Bar */}
@@ -219,6 +225,11 @@ export function CodeWorkspace({
           <MenubarMenu>
             <MenubarTrigger className="text-xs">File</MenubarTrigger>
             <MenubarContent>
+              <MenubarItem onSelect={() => onOpenFiles?.()}>
+                <FolderOpen />
+                Open file explorer
+              </MenubarItem>
+              <MenubarSeparator />
               <MenubarItem disabled={!canRevert} onSelect={() => onRevert?.()}>
                 <RotateCcw />
                 Revert to original
@@ -279,6 +290,7 @@ export function CodeWorkspace({
               className="h-7 px-2.5 text-[11px]"
               onClick={onAnalyze}
               disabled={!canAnalyze || isAnalyzing}
+              title={analyzeDisabledReason}
             >
               {isAnalyzing ? (
                 <Loader2 className="h-3 w-3 animate-spin" />
@@ -358,7 +370,7 @@ export function CodeWorkspace({
         <CodeEditor
           value={value}
           onChange={onChange}
-          language={isCpp ? "cpp" : "c"}
+          language={language}
           placeholder="Paste C/C++ firmware source code here, or select an uploaded file from the left panel…"
         />
       </div>

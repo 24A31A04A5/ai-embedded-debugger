@@ -30,7 +30,6 @@ from app.services.context_assembly import ContextAssemblyService
 from app.services.retrieval import DocumentRetrievalService
 from app.services.storage import BaseStorageService, get_storage_service
 
-
 # ---------------------------------------------------------------------------
 # Fixtures
 # ---------------------------------------------------------------------------
@@ -423,27 +422,48 @@ class TestGroundedDebugEndpoints:
         self,
         mock_user: User,
         mock_project: Project,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
-        """API key/secret leaks are prevented when Gemini fails."""
+        """Provider diagnostics retain useful detail but redact credentials and source."""
         mock_db = MagicMock()
         mock_db.query.return_value.filter.return_value.first.return_value = mock_project
 
         app.dependency_overrides[get_current_user] = lambda: mock_user
         app.dependency_overrides[get_db] = lambda: mock_db
 
-        with patch(
-            "app.routers.debug.analyze_debugging_context",
-            side_effect=RuntimeError("Invalid api_key=SECRET_KEY_12345 provided"),
+        mock_context = AssembledDebugContext(
+            project=ProjectContext(
+                project_id=mock_project.id,
+                project_name=mock_project.name,
+            ),
+            user_question="Test query",
+            firmware_code="PRIVATE_FIRMWARE_123",
+        )
+        with (
+            patch("app.routers.debug.ContextAssemblyService") as context_service,
+            patch(
+                "app.routers.debug.analyze_debugging_context",
+                side_effect=RuntimeError(
+                    "Model not found for api_key=SECRET_KEY_12345 while handling PRIVATE_FIRMWARE_123"
+                ),
+            ),
         ):
+            context_service.return_value.assemble_context.return_value = mock_context
             client = TestClient(app)
             try:
                 response = client.post(
                     f"/v1/projects/{mock_project.id}/debug",
-                    json={"user_question": "Test query"},
+                    json={
+                        "user_question": "Test query",
+                        "firmware_code": "PRIVATE_FIRMWARE_123",
+                    },
                 )
                 assert response.status_code == 500
                 detail = response.json()["detail"]
-                assert "SECRET_KEY_12345" not in detail
-                assert "AI Analysis failed" in detail
+                assert detail["code"] == "AI_MODEL_UNAVAILABLE"
+                assert "Verify the model name" in detail["message"]
+                assert "Model not found" in caplog.text
+                assert "SECRET_KEY_12345" not in caplog.text
+                assert "PRIVATE_FIRMWARE_123" not in caplog.text
             finally:
                 app.dependency_overrides.clear()

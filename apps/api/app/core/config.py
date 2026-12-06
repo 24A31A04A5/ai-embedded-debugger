@@ -1,9 +1,9 @@
 import json
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Repository root: apps/api/app/core -> parents[4]
@@ -31,7 +31,16 @@ class Settings(BaseSettings):
     app_env: str = "development"
     log_level: str = "INFO"
     clerk_secret_key: str = ""
+    ai_provider: Literal["groq", "gemini"] = "groq"
+    ai_fallback_provider: Literal["groq", "gemini"] | None = "gemini"
+    groq_api_key: str = ""
+    groq_model: str = "openai/gpt-oss-120b"
     gemini_api_key: str = ""
+    gemini_model: str = "gemini-2.5-flash"
+    ai_provider_timeout_seconds: float = Field(default=60.0, gt=0, le=300)
+    ai_provider_max_retries: int = Field(default=2, ge=0, le=5)
+    ai_retry_base_delay_seconds: float = Field(default=0.25, ge=0, le=5)
+    ai_retry_max_delay_seconds: float = Field(default=2.0, gt=0, le=30)
     cors_origins: list[str] | str = DEFAULT_LOCAL_CORS_ORIGINS
 
     # Object Storage Settings
@@ -103,6 +112,19 @@ class Settings(BaseSettings):
                 return "postgresql+psycopg://" + v_stripped[len("postgresql://") :]
             return v_stripped
         return v
+
+    @field_validator("ai_provider", mode="before")
+    @classmethod
+    def normalize_ai_provider(cls, value: Any) -> Any:
+        return value.strip().lower() if isinstance(value, str) else value
+
+    @field_validator("ai_fallback_provider", mode="before")
+    @classmethod
+    def normalize_ai_fallback_provider(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            value = value.strip().lower()
+            return value or None
+        return value
 
     @field_validator("cors_origins", mode="before")
     @classmethod

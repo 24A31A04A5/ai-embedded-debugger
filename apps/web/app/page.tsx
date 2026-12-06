@@ -5,7 +5,6 @@ export const dynamic = "force-dynamic";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import {
   ArrowRight,
   ChevronDown,
@@ -28,6 +27,7 @@ import {
 
 import { BenchmarkResultsCard } from "@/components/ai/BenchmarkResultsCard";
 import { SampleProjectCard } from "@/components/ai/SampleProjectData";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -126,19 +126,15 @@ function Navbar() {
         <Link
           href="/"
           className="group flex min-w-0 items-center gap-2"
-          aria-label="AI Embedded Debugger Home"
+          aria-label="EmbedIQ home"
         >
-          <Image
-            src="/brand/ai-embedded-debugger-logo.png"
-            alt=""
-            width={1536}
-            height={1024}
+          <BrandLogo
             priority
-            sizes="(max-width: 640px) 42px, 54px"
-            className="h-8 w-auto shrink-0 object-contain sm:h-9"
+            sizes="(max-width: 640px) 32px, 36px"
+            className="h-8 w-8 shrink-0 object-contain sm:h-9 sm:w-9"
           />
           <span className="max-w-[128px] truncate text-[11px] font-semibold tracking-tight text-foreground sm:max-w-[180px] sm:text-sm">
-            AI Embedded Debugger
+            EmbedIQ
           </span>
         </Link>
 
@@ -210,15 +206,12 @@ function Navbar() {
                 <div>
                   <SheetHeader className="text-left pb-4 border-b border-border/40">
                     <SheetTitle className="flex items-center gap-2">
-                      <Image
-                        src="/brand/ai-embedded-debugger-logo.png"
-                        alt=""
-                        width={1536}
-                        height={1024}
-                        className="h-7 w-auto shrink-0 object-contain"
+                      <BrandLogo
+                        sizes="28px"
+                        className="h-7 w-7 shrink-0 object-contain"
                       />
                       <span className="text-sm font-semibold text-foreground">
-                        AI Embedded Debugger
+                        EmbedIQ
                       </span>
                     </SheetTitle>
                   </SheetHeader>
@@ -410,27 +403,16 @@ function BentoDashboard() {
             </span>
           </div>
           <div className="flex items-center gap-3">
-            {isSignedIn && user && (
-              <Avatar size="sm" className="ring-1 ring-border">
-                <AvatarImage
-                  src={user.imageUrl}
-                  alt={`${user.firstName || "User"} profile`}
-                />
-                <AvatarFallback>
-                  {(user.firstName || user.username || "U").slice(0, 2).toUpperCase()}
-                </AvatarFallback>
-              </Avatar>
-            )}
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground font-display">
               {isSignedIn && user?.firstName ? (
                 <>Welcome back, <span className="gradient-text-accent">{user.firstName}</span></>
               ) : (
-                <>AI Embedded <span className="gradient-text-accent">Diagnostic Platform</span></>
+                <>EmbedIQ <span className="gradient-text-accent">Intelligence Behind Every Circuit.</span></>
               )}
             </h1>
           </div>
           <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-            Real-time firmware diagnostic engine, RAG datasheet grounding, and session management.
+            AI-Powered Embedded Development & Debugging. Real-time firmware diagnostics, grounded by datasheets and project history.
           </p>
         </div>
 
@@ -611,7 +593,7 @@ function BentoDashboard() {
             <div className="flex items-center justify-between p-2 rounded-lg bg-card/60 border border-border/40 hover:border-border/70 transition-colors">
               <span className="text-muted-foreground">AI Diagnostic Model</span>
               <Badge variant="ai" className="text-[10px]">
-                Gemini 2.5 Flash
+                Gemini 3.6 Flash
               </Badge>
             </div>
 
@@ -1158,19 +1140,13 @@ function Footer() {
       <div className="mx-auto max-w-7xl px-4 sm:px-6 py-8">
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">
-            <Image
-              src="/brand/ai-embedded-debugger-logo.png"
-              alt=""
-              width={1536}
-              height={1024}
-              className="h-7 w-auto shrink-0 object-contain"
-            />
+            <BrandLogo sizes="28px" className="h-7 w-7 shrink-0 object-contain" />
             <span className="text-xs font-semibold text-foreground">
-              AI Embedded Debugger
+              EmbedIQ
             </span>
           </div>
           <p className="text-xs text-muted-foreground">
-            &copy; {new Date().getFullYear()} AI Embedded Debugger. Grounded firmware intelligence.
+            &copy; {new Date().getFullYear()} EmbedIQ. Intelligence Behind Every Circuit.
           </p>
         </div>
       </div>

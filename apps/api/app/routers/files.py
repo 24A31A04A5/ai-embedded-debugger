@@ -23,7 +23,7 @@ from app.services.storage import BaseStorageService, get_storage_service
 
 router = APIRouter(prefix="/projects", tags=["files"])
 
-CODE_EXTENSIONS = {".c", ".cpp", ".h", ".hpp", ".cc", ".cxx", ".ino"}
+CODE_EXTENSIONS = {".c", ".cpp", ".h", ".hpp", ".cc", ".cxx", ".ino", ".py"}
 LOG_EXTENSIONS = {".log", ".txt"}
 ALLOWED_EXTENSIONS = CODE_EXTENSIONS | LOG_EXTENSIONS
 

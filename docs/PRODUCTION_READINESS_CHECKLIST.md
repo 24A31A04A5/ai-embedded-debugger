@@ -13,7 +13,7 @@ This document tracks the readiness of the AI Embedded Debugging Platform for pro
 ### Input Validation & Sanitization
 - [ ] **Filename sanitization** - `sanitize_filename()` prevents path traversal (Windows + POSIX)
 - [ ] **Storage containment** - `LocalStorageService` blocks `../` and sibling folder bypasses
-- [ ] **Secret redaction** - `sanitize_secrets()` redacts Gemini keys, Clerk keys, Bearer tokens, AWS secrets
+- [ ] **Secret redaction** - `sanitize_secrets()` redacts Groq/Gemini keys, Clerk keys, Bearer tokens, AWS secrets
 - [ ] **Error sanitization** - `sanitize_error_detail()` prevents credential leakage in error responses
 - [ ] **Payload size limits** - Pydantic models enforce max lengths (e.g., 10,000 chars for questions)
 
@@ -40,7 +40,10 @@ This document tracks the readiness of the AI Embedded Debugging Platform for pro
 ### Required Production Environment Variables
 - [ ] `DATABASE_URL` - PostgreSQL connection string (Neon or managed PostgreSQL)
 - [ ] `CLERK_SECRET_KEY` - Clerk backend API secret key
-- [ ] `GEMINI_API_KEY` - Google Gemini API key
+- [ ] `GROQ_API_KEY` - Primary AI text-generation API key
+- [ ] `GEMINI_API_KEY` - Gemini fallback and default RAG embeddings API key
+- [ ] `AI_PROVIDER=groq` - Primary text-generation provider
+- [ ] `AI_FALLBACK_PROVIDER=gemini` - Optional transient-failure fallback
 - [ ] `CORS_ORIGINS` - Production frontend URL(s), NOT development defaults
 - [ ] `APP_ENV=production` - Enables production mode
 - [ ] `EXPOSE_ERROR_DETAILS=false` - Prevents error detail leakage
@@ -115,7 +118,7 @@ This document tracks the readiness of the AI Embedded Debugging Platform for pro
 ## 6. AI & RAG Pipeline
 
 ### AI Integration
-- [ ] **Gemini API key configured** - Server-side only, never exposed to frontend
+- [ ] **Configured AI provider keys** - Server-side only, never exposed to frontend
 - [ ] **Structured output** - AI responses parsed as JSON with schema validation
 - [ ] **Streaming support** - SSE streaming with timeout, heartbeat, disconnect handling
 - [ ] **Token usage tracking** - Per-request token counts logged
@@ -177,7 +180,7 @@ This document tracks the readiness of the AI Embedded Debugging Platform for pro
 - [ ] **High error rate alert** - > 5% 5xx errors over 5 minutes
 - [ ] **High latency alert** - P95 > 2s for non-AI endpoints
 - [ ] **Database connection pool exhaustion** - Pool usage > 80%
-- [ ] **AI provider failures** - Gemini API error rate spike
+- [ ] **AI provider failures** - Groq/Gemini provider error rate spike
 
 ## 10. Documentation
 

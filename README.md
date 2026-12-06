@@ -35,7 +35,8 @@ cp .env.example .env
 Edit `.env` and set:
 - `DATABASE_URL` - PostgreSQL connection string with pgvector
 - `CLERK_SECRET_KEY` - Clerk backend API key
-- `GEMINI_API_KEY` - Google Gemini API key
+- `GROQ_API_KEY` - Primary GroqCloud text-generation API key
+- `GEMINI_API_KEY` - Gemini fallback and default RAG embeddings API key
 - `CORS_ORIGINS` - Frontend URL (e.g., `http://localhost:3000`)
 
 See [`apps/api/README.md`](apps/api/README.md) for detailed setup.
@@ -117,7 +118,7 @@ See [`docs/architecture/ADR-001-monorepo.md`](docs/architecture/ADR-001-monorepo
 - **Authentication**: Clerk JWT verification with project-scoped authorization
 - **Project Management**: CRUD with ownership enforcement
 - **File Storage**: Local (dev) + S3 (prod) with path traversal protection
-- **AI Debugging**: Structured context assembly with budgets, Gemini integration
+- **AI Debugging**: Structured context assembly with budgets, Groq primary and Gemini fallback
 - **RAG Pipeline**: PDF ingestion, chunking, pgvector embeddings, hybrid search (BM25 + vector with RRF)
 - **Streaming**: SSE with timeout, heartbeat, client disconnect handling
 - **Security**: Rate limiting, secret redaction, input sanitization, security headers
@@ -148,7 +149,8 @@ See [`docs/PRODUCTION_READINESS_CHECKLIST.md`](docs/PRODUCTION_READINESS_CHECKLI
 Key production requirements:
 - `APP_ENV=production`
 - `CLERK_SECRET_KEY` configured
-- `GEMINI_API_KEY` configured
+- `GROQ_API_KEY` configured for primary text generation
+- `GEMINI_API_KEY` configured for fallback and default RAG embeddings
 - `CORS_ORIGINS` set to production frontend URL(s)
 - `EXPOSE_ERROR_DETAILS=false`
 - `STORAGE_BACKEND=s3` with valid S3 credentials

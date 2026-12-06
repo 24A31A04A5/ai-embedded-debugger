@@ -32,6 +32,10 @@ class DebugRequest(BaseModel):
     session_id: UUID | None = Field(
         default=None, description="Optional session ID to incorporate prior session history."
     )
+    board_type: str | None = Field(
+        default=None,
+        description="Optional target board type for board-specific AI guidance and default baud rates.",
+    )
 
 
 class LikelyCause(BaseModel):

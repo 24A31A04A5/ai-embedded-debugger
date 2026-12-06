@@ -46,10 +46,7 @@ import {
   type ProjectFileMetadata,
   type DebugSessionSummary,
 } from "@/lib/api-client";
-
-const CODE_EXTENSIONS = ".c,.cpp,.h,.hpp,.cc,.cxx,.ino";
-const LOG_EXTENSIONS = ".log,.txt";
-const ALL_EXTENSIONS = `${CODE_EXTENSIONS},${LOG_EXTENSIONS}`;
+import { PROJECT_FILE_ACCEPT } from "@/lib/project-files";
 
 function fileIcon(fileType: string, filename: string) {
   if (fileType === "log") {
@@ -226,7 +223,7 @@ export function ProjectFilesPanel({
           <input
             ref={inputRef}
             type="file"
-            accept={ALL_EXTENSIONS}
+            accept={PROJECT_FILE_ACCEPT}
             className="hidden"
             onChange={(e) => {
               const f = e.target.files?.[0];
@@ -273,7 +270,9 @@ export function ProjectFilesPanel({
               </div>
               <span className="text-[11px] text-muted-foreground leading-snug">
                 Upload firmware or logs<br />
-                <span className="text-[9px] text-muted-foreground/60 font-mono">.c, .cpp, .ino, .log</span>
+                <span className="text-[9px] text-muted-foreground/60 font-mono">
+                  .c, .h, .cpp, .ino, .py, .log
+                </span>
               </span>
             </button>
           )}

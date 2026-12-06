@@ -21,7 +21,7 @@ import os
 import tempfile
 import uuid
 from datetime import UTC, datetime
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi import HTTPException, status
@@ -29,7 +29,9 @@ from fastapi.testclient import TestClient
 
 # Set CORS origins before importing app (tests need CORS allowed)
 if not os.getenv("CORS_ORIGINS"):
-    os.environ["CORS_ORIGINS"] = "http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001"
+    os.environ["CORS_ORIGINS"] = (
+        "http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001"
+    )
 
 from app.core.auth import get_current_user
 from app.core.config import get_settings
@@ -40,10 +42,7 @@ from app.core.security import (
     sanitize_secrets,
 )
 from app.main import app
-from app.models.debug_session import DebugSession
-from app.models.document import Document
 from app.models.project import Project
-from app.models.project_file import ProjectFile
 from app.models.user import User
 from app.services.storage import LocalStorageService
 
@@ -101,8 +100,7 @@ class TestAuthenticationEnforcement:
         # Override get_current_user to raise 401 for unauthenticated requests
         def raise_unauthenticated():
             raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Not authenticated"
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated"
             )
 
         mock_db = MagicMock()
@@ -120,8 +118,7 @@ class TestAuthenticationEnforcement:
     def test_unauthenticated_request_to_debug_fails(self) -> None:
         def raise_unauthenticated():
             raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Not authenticated"
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated"
             )
 
         mock_db = MagicMock()
@@ -286,6 +283,12 @@ class TestSecretRedaction:
         sanitized = sanitize_secrets(raw)
         assert "AIzaSy" not in sanitized
         assert "[REDACTED_GEMINI_KEY]" in sanitized
+
+    def test_redacts_groq_api_key(self) -> None:
+        raw = "Authorization failed for gsk_123456789012345678901234567890"
+        sanitized = sanitize_secrets(raw)
+        assert "gsk_" not in sanitized
+        assert "[REDACTED_GROQ_KEY]" in sanitized
 
     def test_redacts_bearer_token(self) -> None:
         raw = "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.secret12345"

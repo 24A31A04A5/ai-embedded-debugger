@@ -17,6 +17,8 @@ from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
+from fastapi.testclient import TestClient
+from google import genai
 
 from app.ai.gemini import SYSTEM_INSTRUCTION, analyze_debugging_context
 from app.core.auth import get_current_user
@@ -35,8 +37,6 @@ from app.schemas.debug import (
     DocumentCitation,
     LikelyCause,
 )
-from fastapi.testclient import TestClient
-
 
 # ─────────────────────────────────────────────
 # Shared test fixtures
@@ -267,6 +267,10 @@ class TestNormalCodeAnalysis:
         call_kwargs = mock_client.models.generate_content.call_args[1]
         assert "void loop()" in call_kwargs["contents"]
         assert "<firmware_code>" in call_kwargs["contents"]
+        from app.core.config import get_settings
+
+        assert call_kwargs["model"] == get_settings().gemini_model
+        mock_client.close.assert_called_once()
 
 
 # ─────────────────────────────────────────────

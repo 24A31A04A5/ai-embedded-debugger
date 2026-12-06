@@ -1,6 +1,5 @@
 "use client";
 
-import Image from "next/image";
 import Link from "next/link";
 import {
   Bug,
@@ -13,6 +12,7 @@ import {
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import {
   Tooltip,
@@ -69,20 +69,13 @@ export function PremiumNav({
         <TooltipTrigger asChild>
           <Link
             href="/"
-            aria-label="AI Embedded Debugger home"
+            aria-label="EmbedIQ home"
             className="mb-3 flex h-10 w-full items-center justify-center rounded-lg transition-colors hover:bg-accent"
           >
-            <Image
-              src="/brand/ai-embedded-debugger-logo.png"
-              alt=""
-              width={1536}
-              height={1024}
-              sizes="36px"
-              className="h-8 w-auto max-w-[48px] object-contain"
-            />
+            <BrandLogo className="h-8 w-8 object-contain" sizes="32px" />
           </Link>
         </TooltipTrigger>
-        <TooltipContent side="right">AI Embedded Debugger</TooltipContent>
+        <TooltipContent side="right">EmbedIQ</TooltipContent>
       </Tooltip>
 
       <div className="flex w-full flex-col gap-1">
@@ -171,7 +164,7 @@ export function PremiumNav({
               <Bug className="h-4 w-4" />
             </Link>
           </TooltipTrigger>
-          <TooltipContent side="right">AI Debugger workspace</TooltipContent>
+          <TooltipContent side="right">EmbedIQ workspace</TooltipContent>
         </Tooltip>
 
         <ThemeToggle />

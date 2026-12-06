@@ -73,6 +73,10 @@ class AssembledDebugContext(BaseModel):
     uploaded_files: list[UploadedFileContext] = Field(default_factory=list)
     session_history: list[SessionHistoryItem] = Field(default_factory=list)
     document_context: list[DocumentContext] = Field(default_factory=list)
+    board_type: str | None = Field(
+        default=None,
+        description="Target board type for board-specific AI guidance and default baud rates.",
+    )
     is_truncated: bool = False
     truncation_notes: list[str] = Field(default_factory=list)
 

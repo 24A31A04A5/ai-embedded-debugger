@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.core.config import DEFAULT_LOCAL_CORS_ORIGINS, get_settings
 from app.core.database import get_db
 
 router = APIRouter(prefix="/v1", tags=["readiness"])
@@ -52,13 +52,24 @@ async def readiness(
         else:
             checks["clerk_secret_key"] = "configured"
 
-        if not settings.gemini_api_key:
-            checks["gemini_api_key"] = "missing"
-            all_healthy = False
-        else:
-            checks["gemini_api_key"] = "configured"
+        provider_keys = {
+            "groq": settings.groq_api_key,
+            "gemini": settings.gemini_api_key,
+        }
+        required_providers = {settings.ai_provider}
+        if settings.ai_fallback_provider:
+            required_providers.add(settings.ai_fallback_provider)
+        if settings.embedding_provider == "gemini":
+            required_providers.add("gemini")
+        for provider in sorted(required_providers):
+            check_name = f"{provider}_api_key"
+            if provider_keys[provider]:
+                checks[check_name] = "configured"
+            else:
+                checks[check_name] = "missing"
+                all_healthy = False
 
-        if settings.cors_origins == ["http://localhost:3000", "http://localhost:3001", "http://127.0.0.1:3000", "http://127.0.0.1:3001"]:
+        if settings.cors_origins == DEFAULT_LOCAL_CORS_ORIGINS:
             checks["cors_origins"] = "using_development_defaults"
             # Don't fail on this, just warn
         else:

@@ -3,13 +3,14 @@
 # This is intentional as it's a multi-line system prompt for the AI model.
 
 import json
-from typing import AsyncGenerator
+from collections.abc import AsyncGenerator
 
 from google import genai
 from google.genai import types
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
-from app.core.config import get_settings
+from app.ai.errors import AIResponseValidationError
+from app.core.config import Settings, get_settings
 from app.schemas.context import AssembledDebugContext
 from app.schemas.debug import DebugResponse
 
@@ -187,35 +188,25 @@ Connect all available evidence streams into a unified, coherent engineering diag
       - State missing requirements in follow_up_required rather than fabricating unverified facts.
 """
 
+GEMINI_ANALYSIS_MODEL = "gemini-2.5-flash"
 
-def analyze_debugging_context(
+
+def build_analysis_prompt(
     context_or_firmware: AssembledDebugContext | str,
     compiler_output: str = "",
     serial_logs: str = "",
-) -> DebugResponse:
-    """Analyze the debugging context using Gemini and return a structured diagnosis.
-
-    Accepts either a structured AssembledDebugContext or legacy positional string arguments.
-    """
-    settings = get_settings()
-
-    # Initialize the genai client with the API key from settings
-    client = genai.Client(api_key=settings.gemini_api_key)
-
+) -> str:
     if isinstance(context_or_firmware, AssembledDebugContext):
-        assembled_body = context_or_firmware.format_prompt()
-        prompt = f"""
-Please analyze the following embedded debugging context:
+        return (
+            "Please analyze the following embedded debugging context:\n\n"
+            f"{context_or_firmware.format_prompt()}"
+        )
 
-{assembled_body}
-"""
-    else:
-        firmware_code = context_or_firmware
-        prompt = f"""
+    return f"""
 Please analyze the following embedded debugging context:
 
 <firmware_code>
-{firmware_code}
+{context_or_firmware}
 </firmware_code>
 
 <compiler_output>
@@ -227,80 +218,85 @@ Please analyze the following embedded debugging context:
 </serial_logs>
 """
 
-    # Call Gemini using the structured output format
-    response = client.models.generate_content(
-        model="gemini-3.5-flash",
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_INSTRUCTION,
-            response_mime_type="application/json",
-            response_schema=DebugResponse,
-            temperature=0.2,
+
+def _create_client(settings: Settings) -> genai.Client:
+    timeout_ms = int(settings.ai_provider_timeout_seconds * 1000)
+    return genai.Client(
+        api_key=settings.gemini_api_key,
+        http_options=types.HttpOptions(
+            timeout=timeout_ms,
+            retry_options=types.HttpRetryOptions(attempts=1),
         ),
     )
 
-    if not response.text:
-        raise ValueError("Empty response from Gemini API.")
 
+def analyze_debugging_context(
+    context_or_firmware: AssembledDebugContext | str,
+    compiler_output: str = "",
+    serial_logs: str = "",
+    settings: Settings | None = None,
+) -> DebugResponse:
+    """Analyze the debugging context using Gemini and return a structured diagnosis.
+
+    Accepts either a structured AssembledDebugContext or legacy positional string arguments.
+    """
+    settings = settings or get_settings()
+    prompt = build_analysis_prompt(context_or_firmware, compiler_output, serial_logs)
+
+    client = _create_client(settings)
     try:
-        parsed_json = json.loads(response.text)
-        return TypeAdapter(DebugResponse).validate_python(parsed_json)
-    except Exception as e:
-        raise ValueError(f"Malformed response from Gemini API: {e}") from e
+        response = client.models.generate_content(
+            model=settings.gemini_model,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=SYSTEM_INSTRUCTION,
+                response_mime_type="application/json",
+                response_schema=DebugResponse,
+                temperature=0.2,
+            ),
+        )
+
+        if not response.text:
+            raise AIResponseValidationError("gemini", "Empty response from Gemini API.")
+
+        try:
+            parsed_json = json.loads(response.text)
+            return TypeAdapter(DebugResponse).validate_python(parsed_json)
+        except (json.JSONDecodeError, ValidationError) as e:
+            raise AIResponseValidationError("gemini", "Malformed response from Gemini API.") from e
+    finally:
+        client.close()
 
 
 async def analyze_debugging_context_stream(
     context_or_firmware: AssembledDebugContext | str,
     compiler_output: str = "",
     serial_logs: str = "",
+    settings: Settings | None = None,
 ) -> AsyncGenerator[str, None]:
     """Analyze the debugging context using Gemini with streaming response.
 
     Yields JSON chunks as they arrive from the streaming API.
     Accepts either a structured AssembledDebugContext or legacy positional string arguments.
     """
-    settings = get_settings()
+    settings = settings or get_settings()
+    prompt = build_analysis_prompt(context_or_firmware, compiler_output, serial_logs)
 
-    # Initialize the genai client with the API key from settings
-    client = genai.Client(api_key=settings.gemini_api_key)
+    client = _create_client(settings)
+    try:
+        stream = await client.aio.models.generate_content_stream(
+            model=settings.gemini_model,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=SYSTEM_INSTRUCTION,
+                response_mime_type="application/json",
+                response_schema=DebugResponse,
+                temperature=0.2,
+            ),
+        )
 
-    if isinstance(context_or_firmware, AssembledDebugContext):
-        assembled_body = context_or_firmware.format_prompt()
-        prompt = f"""
-Please analyze the following embedded debugging context:
-
-{assembled_body}
-"""
-    else:
-        firmware_code = context_or_firmware
-        prompt = f"""
-Please analyze the following embedded debugging context:
-
-<firmware_code>
-{firmware_code}
-</firmware_code>
-
-<compiler_output>
-{compiler_output}
-</compiler_output>
-
-<serial_logs>
-{serial_logs}
-</serial_logs>
-"""
-
-    # Call Gemini using the streaming interface with structured output
-    stream = await client.models.generate_content_stream(
-        model="gemini-3.5-flash",
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_INSTRUCTION,
-            response_mime_type="application/json",
-            response_schema=DebugResponse,
-            temperature=0.2,
-        ),
-    )
-
-    async for chunk in stream:
-        if chunk.text:
-            yield chunk.text
+        async for chunk in stream:
+            if chunk.text:
+                yield chunk.text
+    finally:
+        await client.aio.aclose()

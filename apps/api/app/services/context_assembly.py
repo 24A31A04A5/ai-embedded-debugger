@@ -153,6 +153,7 @@ class ContextAssemblyService:
         selected_file_ids: Sequence[uuid.UUID | str] | None = None,
         selected_document_ids: Sequence[uuid.UUID | str] | None = None,
         session_id: uuid.UUID | str | None = None,
+        board_type: str | None = None,
         document_context: list[DocumentContext] | None = None,
         retrieval_service: DocumentRetrievalService | None = None,
         top_k: int = 5,
@@ -424,6 +425,7 @@ class ContextAssemblyService:
             uploaded_files=assembled_files,
             session_history=session_history_items,
             document_context=assembled_docs,
+            board_type=board_type,
             is_truncated=is_any_truncated,
             truncation_notes=truncation_notes,
         )

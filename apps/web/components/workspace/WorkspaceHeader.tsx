@@ -1,8 +1,7 @@
 "use client";
 
-import React from "react";
+import React, { useRef } from "react";
 import Link from "next/link";
-import Image from "next/image";
 import {
   ChevronDown,
   FolderOpen,
@@ -13,10 +12,12 @@ import {
   PanelLeftOpen,
   Plus,
   Sparkles,
+  Upload,
 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { BrandLogo } from "@/components/brand/BrandLogo";
 import { Separator } from "@/components/ui/separator";
 import {
   Tooltip,
@@ -34,7 +35,11 @@ import {
 import { UserButton } from "@clerk/nextjs";
 import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { AIActivityVisualizer } from "@/components/ai/AIActivityVisualizer";
-import { type DebugSessionSummary } from "@/lib/api-client";
+import {
+  type DebugSessionSummary,
+  BOARD_TYPES,
+  type BoardType,
+} from "@/lib/api-client";
 
 export type Project = {
   id: string;
@@ -58,8 +63,16 @@ interface WorkspaceHeaderProps {
   isAnalyzing: boolean;
   onAnalyze: () => void;
   canAnalyze: boolean;
+  analyzeDisabledReason?: string;
   hasDiagnosis: boolean;
   onOpenVoiceMode: () => void;
+  // Board selection
+  selectedBoard?: BoardType;
+  onBoardChange?: (board: BoardType) => void;
+  // File upload
+  isUploading?: boolean;
+  onUploadFile?: (file: File) => void;
+  fileInputRef?: React.RefObject<HTMLInputElement>;
 }
 
 export function WorkspaceHeader({
@@ -77,10 +90,20 @@ export function WorkspaceHeader({
   isAnalyzing,
   onAnalyze,
   canAnalyze,
+  analyzeDisabledReason,
   hasDiagnosis,
   onOpenVoiceMode,
+  selectedBoard,
+  onBoardChange,
+  isUploading = false,
+  onUploadFile,
+  fileInputRef: externalFileInputRef,
 }: WorkspaceHeaderProps) {
   const activeSession = sessions.find((s) => s.id === activeSessionId);
+
+  // Create file input ref internally if not provided, otherwise use the external one
+  const internalFileInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = externalFileInputRef || internalFileInputRef;
 
   return (
     <header className="relative z-20 flex min-h-[52px] w-full min-w-0 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-background/90 px-2.5 backdrop-blur-xl sm:px-4">
@@ -129,19 +152,15 @@ export function WorkspaceHeader({
         <Link
           href="/"
           className="flex min-w-0 shrink-0 items-center gap-2 group"
-          aria-label="AI Embedded Debugger Home"
+          aria-label="EmbedIQ home"
         >
-          <Image
-            src="/brand/ai-embedded-debugger-logo.png"
-            alt=""
-            width={1536}
-            height={1024}
+          <BrandLogo
             priority
-            sizes="(max-width: 640px) 36px, 44px"
-            className="h-7 w-auto max-w-[42px] shrink-0 object-contain transition-transform group-hover:scale-[1.03] sm:h-8 sm:max-w-[48px]"
+            sizes="(max-width: 640px) 32px, 36px"
+            className="h-7 w-7 shrink-0 object-contain transition-transform group-hover:scale-[1.03] sm:h-8 sm:w-8"
           />
           <span className="hidden max-w-[180px] truncate text-sm font-semibold tracking-tight text-foreground xl:inline">
-            AI Embedded Debugger
+            EmbedIQ
           </span>
         </Link>
       </div>
@@ -275,6 +294,90 @@ export function WorkspaceHeader({
         </div>
       </div>
 
+      {/* File Upload Button */}
+      {onUploadFile && (
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-8 w-8 rounded-md text-muted-foreground hover:text-[var(--accent-purple)] hover:bg-[var(--accent-purple)]/10 transition-all duration-150 active:scale-95"
+              aria-label="Upload source file"
+              disabled={isUploading}
+              onClick={() => {
+                const current = fileInputRef.current;
+                if (current) current.click();
+              }}
+            >
+              {isUploading ? (
+                <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-purple)]" />
+              ) : (
+                <Upload className="h-4 w-4" />
+              )}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            {isUploading ? "Uploading..." : "Upload source file"}
+          </TooltipContent>
+        </Tooltip>
+      )}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".c,.cpp,.h,.hpp,.cc,.cxx,.ino,.py,.log"
+        className="hidden"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f && onUploadFile) onUploadFile(f);
+          e.target.value = "";
+        }}
+      />
+
+      {/* Board Selector */}
+      {onBoardChange && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-8 gap-1.5 px-2 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent/60 border border-border/50 rounded-lg"
+              aria-label="Select target board"
+            >
+              <span className="text-lg">{selectedBoard ? BOARD_TYPES.find(b => b.value === selectedBoard)?.icon : "🛰️"}</span>
+              <span className="hidden sm:inline">
+                {selectedBoard
+                  ? BOARD_TYPES.find(b => b.value === selectedBoard)?.label
+                  : "Select Board"}
+              </span>
+              <ChevronDown className="h-3 w-3 text-muted-foreground/60 shrink-0" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-56 bg-popover/95 backdrop-blur-xl border-border/80">
+            <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground font-mono">
+              Target Board
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            {BOARD_TYPES.map((board) => (
+              <DropdownMenuItem
+                key={board.value}
+                onClick={() => onBoardChange(board.value)}
+                className="flex items-center justify-between text-xs cursor-pointer"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="text-lg">{board.icon}</span>
+                  <span className={board.value === selectedBoard ? "font-medium text-foreground" : "text-foreground/80"}>
+                    {board.label}
+                  </span>
+                </div>
+                {board.value === selectedBoard && (
+                  <div className="h-1.5 w-1.5 rounded-full bg-[var(--accent-purple)] shadow-[0_0_6px_var(--accent-purple)] shrink-0" />
+                )}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+
       {/* Right Actions: Primary Analyze Button & User Profile */}
       <div className="flex shrink-0 items-center gap-1 sm:gap-2">
         <Button
@@ -295,6 +398,7 @@ export function WorkspaceHeader({
           className="h-8 w-8 shrink-0 gap-1.5 px-0 text-xs font-semibold sm:w-auto sm:px-3"
           onClick={onAnalyze}
           disabled={isAnalyzing || !canAnalyze}
+          title={analyzeDisabledReason}
           aria-label={isAnalyzing ? "Analyzing" : "Analyze with AI"}
         >
           {isAnalyzing ? (

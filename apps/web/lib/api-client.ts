@@ -121,6 +121,28 @@ export type DocumentSearchResponse = {
   total_results: number;
 };
 
+/* ── Board Detection Types (Phase 10.3) ── */
+
+export const BOARD_TYPES = [
+  { value: "esp32", label: "ESP32 / ESP32-S2 / ESP32-S3", icon: "🛰️", defaultBaudRate: 115200 },
+  { value: "arduino-uno", label: "Arduino Uno / Nano", icon: "🟦", defaultBaudRate: 115200 },
+  { value: "esp8266", label: "ESP8266 (NodeMCU, Wemos)", icon: "🟠", defaultBaudRate: 115200 },
+  { value: "arduino-mega", label: "Arduino Mega / Leonardo", icon: "🟥", defaultBaudRate: 115200 },
+  { value: "stm32", label: "STM32 (Blue Pill, Nucleo)", icon: "🟢", defaultBaudRate: 115200 },
+  { value: "raspberry-pi-pico", label: "Raspberry Pi Pico / RP2040", icon: "🟣", defaultBaudRate: 115200 },
+  { value: "teensy", label: "Teensy 4.x / 3.x", icon: "🟥", defaultBaudRate: 115200 },
+  { value: "arduino-nano33", label: "Arduino Nano 33 BLE / IoT", icon: "🟡", defaultBaudRate: 115200 },
+  { value: "custom", label: "Custom / Other", icon: "⚙️", defaultBaudRate: 115200 },
+] as const;
+
+export type BoardType = (typeof BOARD_TYPES)[number]["value"];
+
+export interface BoardDetectionResult {
+  board: BoardType;
+  baudRate: number;
+  description: string;
+}
+
 /* ── Streaming Debug Response types (Phase 11.1) ── */
 
 export type StreamingDebugChunk = {
@@ -137,7 +159,78 @@ export type DebugRequestPayload = {
   selected_file_ids?: string[];
   selected_document_ids?: string[];
   session_id?: string;
+  board_type?: BoardType;
 };
+
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string,
+    readonly retryable?: boolean
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+async function createApiError(response: Response): Promise<ApiError> {
+  const body = await response.text();
+  let detail: unknown = body;
+
+  if (body) {
+    try {
+      const payload: unknown = JSON.parse(body);
+      if (payload && typeof payload === "object" && "detail" in payload) {
+        detail = payload.detail;
+      } else {
+        detail = payload;
+      }
+    } catch {
+      detail = body;
+    }
+  }
+
+  if (detail && typeof detail === "object") {
+    const data = detail as Record<string, unknown>;
+    const message =
+      typeof data.message === "string"
+        ? data.message
+        : `API Error: ${response.statusText || response.status}`;
+    return new ApiError(
+      message,
+      response.status,
+      typeof data.code === "string" ? data.code : undefined,
+      typeof data.retryable === "boolean" ? data.retryable : undefined
+    );
+  }
+
+  return new ApiError(
+    typeof detail === "string" && detail
+      ? detail
+      : `API Error: ${response.statusText || response.status}`,
+    response.status
+  );
+}
+
+async function fetchWithNetworkErrors(
+  url: string,
+  options: RequestInit
+): Promise<Response> {
+  try {
+    return await fetch(url, options);
+  } catch (error) {
+    if (error instanceof Error && error.name === "AbortError") {
+      throw error;
+    }
+    throw new ApiError(
+      "Could not reach the API. Check that the backend is running, then try again.",
+      0,
+      "API_UNREACHABLE",
+      true
+    );
+  }
+}
 
 /**
  * Interface for streaming debug client - provides callback-based event handling
@@ -164,14 +257,13 @@ export function useApiClient() {
       }
       headers.set("Content-Type", "application/json");
 
-      const response = await fetch(`${API_URL}${endpoint}`, {
+      const response = await fetchWithNetworkErrors(`${API_URL}${endpoint}`, {
         ...options,
         headers,
       });
 
       if (!response.ok) {
-        const errorBody = await response.text();
-        throw new Error(errorBody || `API Error: ${response.statusText}`);
+        throw await createApiError(response);
       }
 
       // Handle 204 No Content
@@ -193,14 +285,13 @@ export function useApiClient() {
       }
       // Do NOT set Content-Type — browser will set it with multipart boundary
 
-      const response = await fetch(`${API_URL}${endpoint}`, {
+      const response = await fetchWithNetworkErrors(`${API_URL}${endpoint}`, {
         ...options,
         headers,
       });
 
       if (!response.ok) {
-        const body = await response.text();
-        throw new Error(body || `API Error: ${response.statusText}`);
+        throw await createApiError(response);
       }
 
       if (response.status === 204) return null;
@@ -230,6 +321,7 @@ export function useApiClient() {
           selectedFileIds?: string[];
           selectedDocumentIds?: string[];
           sessionId?: string;
+          boardType?: BoardType;
         }
       ): Promise<DebugResponse> =>
         fetchWithAuth(`/projects/${projectId}/debug`, {
@@ -242,6 +334,7 @@ export function useApiClient() {
             selected_file_ids: options?.selectedFileIds,
             selected_document_ids: options?.selectedDocumentIds,
             session_id: options?.sessionId,
+            board_type: options?.boardType,
           }),
         }),
 
@@ -256,58 +349,40 @@ export function useApiClient() {
           selectedFileIds?: string[];
           selectedDocumentIds?: string[];
           sessionId?: string;
+          boardType?: BoardType;
         },
         abortSignal?: AbortSignal
       ): Promise<StreamingDebugClient> => {
         const token = await getToken();
 
-        const queryParams = new URLSearchParams({
-          firmware_code: firmwareCode,
-          compiler_output: compilerOutput,
-          serial_logs: serialLogs,
-        });
-
-        if (options?.userQuestion) {
-          queryParams.set("user_question", options.userQuestion);
-        }
-        if (options?.selectedFileIds && options.selectedFileIds.length > 0) {
-          queryParams.set("selected_file_ids", options.selectedFileIds.join(","));
-        }
-        if (options?.selectedDocumentIds && options.selectedDocumentIds.length > 0) {
-          queryParams.set("selected_document_ids", options.selectedDocumentIds.join(","));
-        }
-        if (options?.sessionId) {
-          queryParams.set("session_id", options.sessionId);
-        }
-
-        const streamUrl = `${API_URL}/projects/${projectId}/debug/stream?${queryParams.toString()}`;
+        const streamUrl = `${API_URL}/projects/${projectId}/debug/stream`;
 
         const headers = new Headers();
         if (token) {
           headers.set("Authorization", `Bearer ${token}`);
         }
+        headers.set("Content-Type", "application/json");
 
-        // Build request body as DebugRequest
         const body = JSON.stringify({
-            firmware_code: firmwareCode,
-            compiler_output: compilerOutput,
-            serial_logs: serialLogs,
-            user_question: options?.userQuestion,
-            selected_file_ids: options?.selectedFileIds,
-            selected_document_ids: options?.selectedDocumentIds,
-            session_id: options?.sessionId,
+          firmware_code: firmwareCode,
+          compiler_output: compilerOutput,
+          serial_logs: serialLogs,
+          user_question: options?.userQuestion,
+          selected_file_ids: options?.selectedFileIds,
+          selected_document_ids: options?.selectedDocumentIds,
+          session_id: options?.sessionId,
+          board_type: options?.boardType,
         });
 
         const response = await fetch(streamUrl, {
-            method: "POST",
-            headers,
-            body,
-            signal: abortSignal,
+          method: "POST",
+          headers,
+          body,
+          signal: abortSignal,
         });
 
         if (!response.ok) {
-          const errorBody = await response.text();
-          throw new Error(errorBody || `API Error: ${response.statusText}`);
+          throw await createApiError(response);
         }
 
         if (!response.body) {
@@ -320,76 +395,117 @@ export function useApiClient() {
         let dataCallback: ((chunk: StreamingDebugChunk) => void) | null = null;
         let errorCallback: ((error: Error) => void) | null = null;
         let completeCallback: (() => void) | null = null;
+        const bufferedData: StreamingDebugChunk[] = [];
+        const bufferedErrors: Error[] = [];
         let isCancelled = false;
+        let isComplete = false;
 
-        // Helper functions to invoke callbacks safely
-        const invokeData = (cb: ((chunk: StreamingDebugChunk) => void) | null, chunk: StreamingDebugChunk): void => {
-          if (cb) cb(chunk);
+        const invokeData = (chunk: StreamingDebugChunk): void => {
+          if (dataCallback) dataCallback(chunk);
+          else bufferedData.push(chunk);
         };
-        const invokeError = (cb: ((error: Error) => void) | null, err: Error): void => {
-          if (cb) cb(err);
+        const invokeError = (error: Error): void => {
+          if (errorCallback) errorCallback(error);
+          else bufferedErrors.push(error);
         };
-        const invokeComplete = (cb: (() => void) | null): void => {
-          if (cb) cb();
+        const invokeComplete = (): void => {
+          if (isComplete) return;
+          isComplete = true;
+          completeCallback?.();
         };
 
-        // Process the stream
         (async () => {
+          let pending = "";
           try {
             while (!isCancelled) {
               const { done, value } = await reader.read();
               if (done) {
-                invokeComplete(completeCallback);
+                pending += decoder.decode();
+                if (pending) processLine(pending);
+                if (!isCancelled) invokeComplete();
                 break;
               }
 
-              const chunk = decoder.decode(value, { stream: true });
-              const lines = chunk.split("\n");
+              pending += decoder.decode(value, { stream: true });
+              const lines = pending.split(/\r?\n/);
+              pending = lines.pop() ?? "";
 
               for (const line of lines) {
-                if (line.startsWith("data: ")) {
-                  const jsonStr = line.slice(6);
-                  try {
-                    const parsed = JSON.parse(jsonStr);
-                    if (parsed.text) {
-                      invokeData(dataCallback, { type: "text", content: parsed.text });
-                    } else if (parsed.error) {
-                      invokeError(errorCallback, new Error(parsed.error));
-                    } else if (parsed.complete) {
-                      invokeComplete(completeCallback);
-                    }
-                  } catch {
-                    // Ignore parse errors for malformed SSE data
-                  }
-                } else if (line.startsWith("event: ")) {
-                  const eventType = line.slice(7);
-                  if (eventType === "timeout") {
-                    invokeError(errorCallback, new Error("Stream timeout reached"));
-                  } else if (eventType === "cancelled") {
-                    invokeError(errorCallback, new Error("Stream cancelled"));
-                  }
-                }
+                processLine(line);
+                if (isCancelled) break;
               }
             }
           } catch (err) {
             if (!isCancelled && err instanceof DOMException && err.name === "AbortError") {
-              // Expected when cancelled
-            } else {
-              invokeError(errorCallback, err instanceof Error ? err : new Error(String(err)));
+              // Aborting the request is expected during component cleanup.
+            } else if (!isCancelled) {
+              invokeError(err instanceof Error ? err : new Error(String(err)));
             }
           } finally {
             reader.releaseLock();
           }
         })();
 
+        function processLine(line: string): void {
+          const normalized = line.replace(/\r$/, "");
+          if (normalized.startsWith("data:")) {
+            const jsonStr = normalized.slice(5).trimStart();
+            if (!jsonStr) return;
+
+            let parsed: unknown;
+            try {
+              parsed = JSON.parse(jsonStr);
+            } catch {
+              invokeError(new Error("Received malformed data from the analysis stream."));
+              isCancelled = true;
+              void reader.cancel().catch(() => {});
+              return;
+            }
+
+            if (!parsed || typeof parsed !== "object") {
+              invokeError(new Error("Received malformed data from the analysis stream."));
+              isCancelled = true;
+              void reader.cancel().catch(() => {});
+              return;
+            }
+
+            const data = parsed as Record<string, unknown>;
+            if (typeof data.text === "string") {
+              invokeData({ type: "text", content: data.text });
+            } else if (typeof data.error === "string") {
+              invokeError(new Error(data.error));
+            } else if (data.complete === true) {
+              invokeComplete();
+            }
+          } else if (normalized.startsWith("event: ")) {
+            const eventType = normalized.slice(7);
+            if (eventType === "timeout") {
+              invokeError(new Error("Analysis stream timed out."));
+            } else if (eventType === "cancelled") {
+              invokeError(new Error("Analysis stream was cancelled."));
+            }
+          }
+        }
+
         return {
           reader,
-          onData: (cb: (chunk: StreamingDebugChunk) => void) => { dataCallback = cb; },
-          onError: (cb: (error: Error) => void) => { errorCallback = cb; },
-          onComplete: (cb: () => void) => { completeCallback = cb; },
+          onData: (cb: (chunk: StreamingDebugChunk) => void) => {
+            dataCallback = cb;
+            bufferedData.splice(0).forEach((chunk) => cb(chunk));
+          },
+          onError: (cb: (error: Error) => void) => {
+            errorCallback = cb;
+            bufferedErrors.splice(0).forEach(cb);
+          },
+          onComplete: (cb: () => void) => {
+            completeCallback = cb;
+            if (isComplete) cb();
+          },
           cancel: () => {
             isCancelled = true;
-            reader.cancel();
+            void reader.cancel().catch(() => {
+              // Cancellation is intentional; the read loop handles other failures.
+            });
           },
         };
       },
@@ -436,6 +552,7 @@ export function useApiClient() {
           userQuestion?: string;
           selectedFileIds?: string[];
           selectedDocumentIds?: string[];
+          boardType?: BoardType;
         }
       ): Promise<DebugSessionDetail> =>
         fetchWithAuth(`/projects/${projectId}/sessions`, {
@@ -448,6 +565,7 @@ export function useApiClient() {
             user_question: options?.userQuestion,
             selected_file_ids: options?.selectedFileIds,
             selected_document_ids: options?.selectedDocumentIds,
+            board_type: options?.boardType,
           }),
         }),
 

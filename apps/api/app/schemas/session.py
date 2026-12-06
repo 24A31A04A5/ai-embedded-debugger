@@ -47,6 +47,10 @@ class DebugSessionCreate(BaseModel):
         max_length=50,
         description="Optional list of uploaded project document IDs to scope retrieval.",
     )
+    board_type: str | None = Field(
+        default=None,
+        description="Optional target board type for board-specific AI guidance and default baud rates.",
+    )
 
 
 class DebugSessionSummary(BaseModel):

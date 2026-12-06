@@ -1,8 +1,6 @@
 "use client";
 
-import Image from "next/image";
-
-export const BRAND_LOGO_SRC = "/brand/ai-embedded-debugger-logo.png";
+import { BrandLogo } from "./BrandLogo";
 
 interface WelcomeAnimationProps {
   onExited?: () => void;
@@ -34,12 +32,8 @@ export function WelcomeAnimation({ onExited }: WelcomeAnimationProps) {
             aria-hidden="true"
             className="welcome-glow pointer-events-none absolute left-1/2 top-1/2 h-[min(18rem,72vw)] w-[min(18rem,72vw)] -translate-x-1/2 -translate-y-1/2 rounded-full"
           />
-          <Image
-            src={BRAND_LOGO_SRC}
-            alt=""
-            width={1536}
-            height={1024}
-            loading="eager"
+          <BrandLogo
+            priority
             sizes="(max-width: 640px) 60vw, 240px"
             className="welcome-logo relative h-auto w-[min(15rem,60vw)] object-contain"
           />
@@ -47,10 +41,10 @@ export function WelcomeAnimation({ onExited }: WelcomeAnimationProps) {
 
         <div className="mt-5">
           <p className="welcome-title text-2xl font-semibold tracking-[0.14em] text-foreground sm:text-3xl">
-            AI EMBEDDED
+            EmbedIQ
           </p>
-          <p className="welcome-subtitle mt-1.5 pl-[0.55em] text-xs font-medium tracking-[0.55em] text-muted-foreground sm:text-sm">
-            DEBUGGER
+          <p className="welcome-subtitle mt-1.5 px-2 text-[10px] font-medium tracking-[0.08em] text-muted-foreground sm:text-xs">
+            Intelligence Behind Every Circuit.
           </p>
           <div
             aria-hidden="true"

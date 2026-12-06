@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Code,
   Copy,
@@ -54,12 +54,15 @@ const useToast = () => {
     open: boolean;
   }>({ title: "", description: "", open: false });
 
-  const toastFn = ({ title, description }: { title: string; description?: string }) => {
-    setToast({ title, description: description || "", open: true });
-    setTimeout(() => {
-      setToast((t) => ({ ...t, open: false }));
-    }, 3000);
-  };
+  const toastFn = useCallback(
+    ({ title, description }: { title: string; description?: string }) => {
+      setToast({ title, description: description || "", open: true });
+      window.setTimeout(() => {
+        setToast((t) => ({ ...t, open: false }));
+      }, 3000);
+    },
+    []
+  );
 
   return { toast, toastFn };
 };
@@ -91,59 +94,84 @@ export function SerialMonitor({
 
   const serialRef = useRef<MockSerialConnection | SerialConnection | null>(null);
   const bufferRef = useRef<string>("");
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
 
   // Initialize mock connection on mount (if in mock mode)
   useEffect(() => {
-    if (isMockMode) {
-      const mockConfig: MockSerialConfig = {
-        deviceType: deviceType as MockSerialConfig["deviceType"],
-        crashScenario,
-        outputRate,
-        includeBanner: true,
-      };
+    if (!isMockMode) return;
 
-      const mockConnection = new MockSerialConnectionImpl(mockConfig) as MockSerialConnection;
+    const mockConfig: MockSerialConfig = {
+      deviceType: deviceType as MockSerialConfig["deviceType"],
+      crashScenario,
+      outputRate,
+      includeBanner: true,
+    };
 
-      mockConnection.onRawData = (data: Uint8Array) => {
-        const decoded = new TextDecoder().decode(data);
-        bufferRef.current += decoded;
-        if (onChange) {
-          onChange(bufferRef.current);
-        }
+    const mockConnection = new MockSerialConnectionImpl(mockConfig);
 
-        // Auto-scroll to bottom
-        const event = new CustomEvent("serialDataReceived");
-        window.dispatchEvent(event);
-      };
+    mockConnection.onRawData = (data: Uint8Array) => {
+      bufferRef.current += new TextDecoder().decode(data);
+      onChangeRef.current?.(bufferRef.current);
 
-      mockConnection.onStateChange = (state: Parameters<MockSerialConnection["onStateChange"]>[0]) => {
-        setIsListening(state.isListening);
-        if (!state.info?.isOpen) {
-          setPortInfo("Not connected");
-        } else {
-          const info = state.info;
-          setPortInfo(`${info.manufacturer || ""} ${info.product || "Unknown Device"} (${info.path || "Port"}`);
-        }
-      };
+      const event = new CustomEvent("serialDataReceived");
+      window.dispatchEvent(event);
+    };
 
-      mockConnection.onError = (err: Error) => {
-        setConnectionError(err.message);
-        toastFn({
-          title: "Connection Error",
-          description: err.message,
-        });
-      };
-
-      const info = mockConnection.getState().info;
-      if (info) {
-        setPortInfo(`${info.manufacturer || "Espressif"} ${info.product || "Unknown Device"} (${info.path || "Port"}`);
+    mockConnection.onStateChange = (state) => {
+      setIsListening((current) =>
+        current === state.isListening ? current : state.isListening
+      );
+      if (!state.info?.isOpen) {
+        setPortInfo((current) =>
+          current === "Not connected" ? current : "Not connected"
+        );
+      } else {
+        const info = state.info;
+        const nextPortInfo = `${info.manufacturer || "Espressif"} ${info.product || "Unknown Device"} (${info.path || "Port"})`;
+        setPortInfo((current) =>
+          current === nextPortInfo ? current : nextPortInfo
+        );
       }
+    };
 
-      serialRef.current = mockConnection;
-      setConnection(mockConnection);
-      mockConnection.start();
-    }
-  }, [isMockMode, deviceType, crashScenario, outputRate, onChange, toastFn]);
+    mockConnection.onError = (err: Error) => {
+      setConnectionError(err.message);
+      toastFn({
+        title: "Connection Error",
+        description: err.message,
+      });
+    };
+
+    serialRef.current = mockConnection;
+    setConnection(mockConnection);
+    mockConnection.start();
+
+    return () => {
+      mockConnection.onRawData = () => {};
+      mockConnection.onStateChange = () => {};
+      mockConnection.onError = () => {};
+      if (serialRef.current === mockConnection) {
+        serialRef.current = null;
+      }
+      void mockConnection.disconnect();
+    };
+  }, [isMockMode, deviceType, crashScenario, outputRate, toastFn]);
+
+  useEffect(() => {
+    if (isMockMode) return;
+
+    return () => {
+      const activeConnection = serialRef.current;
+      if (!activeConnection) return;
+
+      serialRef.current = null;
+      activeConnection.onRawData = () => {};
+      activeConnection.onStateChange = () => {};
+      activeConnection.onError = () => {};
+      void activeConnection.disconnect();
+    };
+  }, [isMockMode]);
 
   // Connect to real serial port (browser-only)
   const handleConnect = async () => {
@@ -171,9 +199,7 @@ export function SerialMonitor({
       conn.onRawData = (data: Uint8Array) => {
         const decoded = new TextDecoder().decode(data);
         bufferRef.current += decoded;
-        if (onChange) {
-          onChange(bufferRef.current);
-        }
+        onChangeRef.current?.(bufferRef.current);
 
         const event = new CustomEvent("serialDataReceived");
         window.dispatchEvent(event);

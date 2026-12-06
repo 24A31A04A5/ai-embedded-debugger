@@ -19,7 +19,17 @@ from app.core.correlation import RequestCorrelationMiddleware
 from app.core.error_monitoring import get_error_tracker
 from app.core.logging import get_request_id, setup_logging
 from app.core.security import sanitize_secrets
-from app.routers import analytics, debug, documents, feedback, files, health, projects, readiness, sessions
+from app.routers import (
+    analytics,
+    debug,
+    documents,
+    feedback,
+    files,
+    health,
+    projects,
+    readiness,
+    sessions,
+)
 
 API_VERSION = "0.1.0"
 
@@ -39,8 +49,22 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.info("Application starting in PRODUCTION mode.")
         if not current_settings.clerk_secret_key:
             logger.warning("CLERK_SECRET_KEY is not configured; authenticated endpoints will fail.")
-        if not current_settings.gemini_api_key:
-            logger.warning("GEMINI_API_KEY is not configured; AI analysis/embeddings will fail.")
+        provider_keys = {
+            "groq": current_settings.groq_api_key,
+            "gemini": current_settings.gemini_api_key,
+        }
+        provider_key_names = {"groq": "GROQ_API_KEY", "gemini": "GEMINI_API_KEY"}
+        required_providers = {current_settings.ai_provider}
+        if current_settings.ai_fallback_provider:
+            required_providers.add(current_settings.ai_fallback_provider)
+        if current_settings.embedding_provider == "gemini":
+            required_providers.add("gemini")
+        for provider in sorted(required_providers):
+            if not provider_keys[provider]:
+                logger.warning(
+                    "%s is not configured; its enabled AI or embedding features will fail.",
+                    provider_key_names[provider],
+                )
         if current_settings.cors_origins == DEFAULT_LOCAL_CORS_ORIGINS:
             logger.warning("CORS_ORIGINS is using development defaults in production.")
         if current_settings.expose_error_details:

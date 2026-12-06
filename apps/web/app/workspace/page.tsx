@@ -24,6 +24,7 @@ import {
   type ProjectFileMetadata,
   type DebugSessionSummary,
   type FeedbackResponse,
+  type BoardType,
 } from "@/lib/api-client";
 import {
   WorkspaceHeader,
@@ -44,6 +45,7 @@ import { VoiceModeDialog } from "@/components/ai/VoiceModeDialog";
 import { useCodeHistory } from "@/components/ai/diff-types";
 import { computeSimpleHash } from "@/lib/hash-utils";
 import { generateUnifiedDiff, formatUnifiedDiff } from "@/lib/diff-utils";
+import { getProjectFileType } from "@/lib/project-files";
 
 /* ────────────────────────────────────────────────────────────
    Toast Notification
@@ -124,10 +126,15 @@ export default function WorkspacePage() {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<FeedbackResponse | null>(null);
 
+  // Board Selection State
+  const [selectedBoard, setSelectedBoard] = useState<BoardType | undefined>(undefined);
+
   // Files State
   const [files, setFiles] = useState<ProjectFileMetadata[]>([]);
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const fileListRequestIdRef = useRef(0);
+  const isAnalyzingRef = useRef(false);
 
   // Diff Preview State (for AI suggested fixes)
   const [showDiffPreview, setShowDiffPreview] = useState(false);
@@ -177,6 +184,7 @@ export default function WorkspacePage() {
 
   // Use history when we have a filename, otherwise use empty default
   const firmwareHistory = activeFileName ? defaultHistory : null;
+  const setEditorCode = defaultHistory.setCode;
 
   // Current firmware code from history
   const firmwareCode = firmwareHistory?.currentCode ?? "";
@@ -258,6 +266,7 @@ export default function WorkspacePage() {
     }
 
     let cancelled = false;
+    const fileRequestId = ++fileListRequestIdRef.current;
     async function loadProjectData() {
       try {
         const [filesData, sessionsData] = await Promise.all([
@@ -265,7 +274,9 @@ export default function WorkspacePage() {
           api.listSessions(activeProject!.id),
         ]);
         if (!cancelled) {
-          setFiles(filesData);
+          if (fileListRequestIdRef.current === fileRequestId) {
+            setFiles(filesData);
+          }
           setSessions(sessionsData);
         }
       } catch (e) {
@@ -275,6 +286,7 @@ export default function WorkspacePage() {
     loadProjectData();
     return () => {
       cancelled = true;
+      fileListRequestIdRef.current += 1;
     };
   }, [activeProject, api]);
 
@@ -297,43 +309,61 @@ export default function WorkspacePage() {
   // Upload handler
   const handleUpload = useCallback(
     async (file: File) => {
-      if (!activeProject) return;
+      const fileType = getProjectFileType(file.name);
+      if (!fileType) {
+        showToast(
+          "Unsupported file type. Choose .c, .h, .cpp, .ino, .py, or .log files.",
+          "error"
+        );
+        return;
+      }
+      if (!activeProject) {
+        showToast("Select or create a project before uploading.", "error");
+        return;
+      }
+
       setIsUploading(true);
       try {
+        let content: string;
+        try {
+          content = await file.text();
+        } catch (error) {
+          const reason =
+            error instanceof Error ? ` ${error.message}` : "";
+          throw new Error(`Could not read ${file.name}.${reason}`);
+        }
+
         const uploaded = await api.uploadFile(activeProject.id, file);
-        setFiles((prev) => [uploaded, ...prev]);
-        showToast(`Uploaded ${file.name}`, "success");
-      } catch (e) {
-        console.error("Upload failed", e);
-        const msg = e instanceof Error ? e.message : "Upload failed. Please try again.";
-        showToast(msg, "error");
-      } finally {
-        setIsUploading(false);
-      }
-    },
-    [activeProject, api, showToast]
-  );
+        fileListRequestIdRef.current += 1;
+        setFiles((prev) => [
+          uploaded,
+          ...prev.filter((existing) => existing.id !== uploaded.id),
+        ]);
 
-  // Select file → populate editor or logs
-  const handleSelectFile = useCallback(
-    async (fileId: string) => {
-      if (!activeProject) return;
-      setSelectedFileId(fileId);
-
-      try {
-        const result = await api.getFileContent(activeProject.id, fileId);
-        const { metadata, content } = result;
-
-        if (metadata.file_type === "code") {
-            setActiveNavTarget("editor");
-          // Set active file name - this will trigger the history hook
-          setActiveFileName(metadata.filename);
-          // Update history with the loaded content
-          originalCodeRef.current = content;
-          if (firmwareHistory) {
-            firmwareHistory.setCode(content, "manual_edit", { isAIFix: false });
+        if (uploaded.file_type === "code") {
+          const hasUnsavedChanges =
+            Boolean(activeFileName) &&
+            firmwareCode !== originalCodeRef.current;
+          if (
+            hasUnsavedChanges &&
+            !window.confirm(
+              `Open ${uploaded.filename}? Unsaved changes in ${activeFileName} will be lost.`
+            )
+          ) {
+            showToast(
+              `Uploaded ${uploaded.filename}; kept your unsaved editor contents.`,
+              "success"
+            );
+            return;
           }
+
+          setSelectedFileId(uploaded.id);
+          setActiveFileName(uploaded.filename);
+          setEditorCode(content, "manual_edit", { isAIFix: false });
+          originalCodeRef.current = content;
+          setActiveNavTarget("editor");
         } else {
+          setSelectedFileId(uploaded.id);
           const looksLikeCompiler =
             /error:|warning:|undefined reference|linker|gcc|g\+\+/i.test(
               content.slice(0, 500)
@@ -348,12 +378,91 @@ export default function WorkspacePage() {
             setActiveNavTarget("serial");
           }
         }
+
+        showToast(`Uploaded and opened ${uploaded.filename}`, "success");
       } catch (e) {
-        console.error("Failed to load file content", e);
-        showToast("Failed to load file content", "error");
+        console.error("Upload failed", e);
+        const msg =
+          e instanceof Error
+            ? e.message
+            : "Upload failed. Please try again.";
+        showToast(msg, "error");
+      } finally {
+        setIsUploading(false);
       }
     },
-    [activeProject, api, showToast, firmwareHistory]
+    [
+      activeProject,
+      activeFileName,
+      api,
+      firmwareCode,
+      setEditorCode,
+      showToast,
+    ]
+  );
+
+  // Select file → populate editor or logs
+  const handleSelectFile = useCallback(
+    async (fileId: string) => {
+      if (!activeProject) return false;
+      if (fileId === selectedFileId) return true;
+
+      try {
+        const result = await api.getFileContent(activeProject.id, fileId);
+        const { metadata, content } = result;
+
+        if (metadata.file_type === "code") {
+          const hasUnsavedChanges =
+            Boolean(activeFileName) &&
+            firmwareCode !== originalCodeRef.current;
+          if (
+            hasUnsavedChanges &&
+            !window.confirm(
+              `Open ${metadata.filename}? Unsaved changes in ${activeFileName} will be lost.`
+            )
+          ) {
+            return false;
+          }
+
+          setSelectedFileId(fileId);
+          setActiveFileName(metadata.filename);
+          setEditorCode(content, "manual_edit", { isAIFix: false });
+          originalCodeRef.current = content;
+          setActiveNavTarget("editor");
+        } else {
+          setSelectedFileId(fileId);
+          const looksLikeCompiler =
+            /error:|warning:|undefined reference|linker|gcc|g\+\+/i.test(
+              content.slice(0, 500)
+            );
+          if (looksLikeCompiler) {
+            setCompilerOutput(content);
+            setDiagnosticTab("compiler");
+            setActiveNavTarget("compiler");
+          } else {
+            setSerialLogs(content);
+            setDiagnosticTab("serial");
+            setActiveNavTarget("serial");
+          }
+        }
+        return true;
+      } catch (e) {
+        console.error("Failed to load file content", e);
+        const msg =
+          e instanceof Error ? e.message : "Failed to load file content.";
+        showToast(msg, "error");
+        return false;
+      }
+    },
+    [
+      activeProject,
+      activeFileName,
+      api,
+      firmwareCode,
+      selectedFileId,
+      setEditorCode,
+      showToast,
+    ]
   );
 
   // Delete file
@@ -375,9 +484,17 @@ export default function WorkspacePage() {
 
   // AI Diagnostic Analysis
   const handleAnalyze = async () => {
-    if (!activeProject) return;
-    if (!firmwareCode.trim() && !compilerOutput.trim() && !serialLogs.trim()) return;
+    if (isAnalyzingRef.current) return;
+    if (!activeProject) {
+      setAnalysisError("Select or create a project before analyzing.");
+      return;
+    }
+    if (!firmwareCode.trim() && !compilerOutput.trim() && !serialLogs.trim()) {
+      setAnalysisError("Open a source file or add compiler output or serial logs.");
+      return;
+    }
 
+    isAnalyzingRef.current = true;
     setIsAnalyzing(true);
     setAnalysisError(null);
     setDiagnosis(null);
@@ -393,7 +510,13 @@ export default function WorkspacePage() {
         activeProject.id,
         firmwareCode,
         compilerOutput,
-        serialLogs
+        serialLogs,
+        undefined,
+        {
+          selectedFileIds: [],
+          selectedDocumentIds: [],
+          boardType: selectedBoard,
+        }
       );
 
       setSessions((prev) => [
@@ -409,16 +532,23 @@ export default function WorkspacePage() {
       setActiveSessionId(session.id);
 
       const aiMsg = session.messages.find((m) => m.role === "assistant");
-      if (aiMsg) {
-        const parsedDiagnosis = JSON.parse(aiMsg.content);
-        setDiagnosis(parsedDiagnosis);
+      if (!aiMsg) {
+        throw new Error("The API returned no diagnosis. Please retry the analysis.");
       }
+      let parsedDiagnosis: DiagnosisResult;
+      try {
+        parsedDiagnosis = JSON.parse(aiMsg.content) as DiagnosisResult;
+      } catch {
+        throw new Error("The API returned an unreadable diagnosis. Please retry.");
+      }
+      setDiagnosis(parsedDiagnosis);
     } catch (e) {
       console.error(e);
       const msg = e instanceof Error ? e.message : "Analysis failed. Please try again.";
       setAnalysisError(msg);
       showToast(msg, "error");
     } finally {
+      isAnalyzingRef.current = false;
       setIsAnalyzing(false);
     }
   };
@@ -528,9 +658,15 @@ export default function WorkspacePage() {
     [activeSessionId, api, showToast]
   );
 
-  const canAnalyze = Boolean(
+  const hasAnalysisInput = Boolean(
     firmwareCode.trim() || compilerOutput.trim() || serialLogs.trim()
   );
+  const canAnalyze = Boolean(activeProject && hasAnalysisInput);
+  const analyzeDisabledReason = !activeProject
+    ? "Select or create a project before analyzing."
+    : !hasAnalysisInput
+      ? "Open a source file or add compiler output or serial logs."
+      : undefined;
 
   // Helper: Check if diagnosis has fix suggestions
   const hasSuggestion = useMemo(() => {
@@ -548,7 +684,11 @@ export default function WorkspacePage() {
   const getLanguageFromFilename = (filename?: string): string => {
     if (!filename) return "c";
     const lowerName = filename.toLowerCase();
-    if (lowerName.endsWith(".cpp") || lowerName.endsWith(".hpp") || lowerName.endsWith(".cc")) {
+    if (
+      [".cpp", ".hpp", ".cc", ".cxx", ".ino"].some((extension) =>
+        lowerName.endsWith(extension)
+      )
+    ) {
       return "cpp";
     }
     if (lowerName.endsWith(".c") || lowerName.endsWith(".h")) {
@@ -733,8 +873,13 @@ export default function WorkspacePage() {
           isAnalyzing={isAnalyzing}
           onAnalyze={handleAnalyze}
           canAnalyze={canAnalyze}
+          analyzeDisabledReason={analyzeDisabledReason}
           hasDiagnosis={Boolean(diagnosis)}
           onOpenVoiceMode={() => setVoiceModeOpen(true)}
+          selectedBoard={selectedBoard}
+          onBoardChange={setSelectedBoard}
+          isUploading={isUploading}
+          onUploadFile={handleUpload}
         />
       </div>
 
@@ -769,9 +914,10 @@ export default function WorkspacePage() {
             selectedFileId={selectedFileId}
             isUploading={isUploading}
             onUpload={handleUpload}
-            onSelectFile={(id) => {
-              handleSelectFile(id);
-              setMobileSidebarOpen(false);
+            onSelectFile={async (id) => {
+              if (await handleSelectFile(id)) {
+                setMobileSidebarOpen(false);
+              }
             }}
             onDeleteFile={handleDeleteFile}
             sessions={sessions}
@@ -844,7 +990,7 @@ export default function WorkspacePage() {
             >
               <ResizablePanel
                 defaultSize={isWideLayout && showSidePanel ? 68 : 100}
-                minSize={isWideLayout && showSidePanel ? 45 : 100}
+                minSize={isWideLayout && showSidePanel ? 45 : 20}
                 className="min-w-0 min-h-0"
               >
                 <ResizablePanelGroup direction="vertical" className="flex-1 min-h-0">
@@ -904,6 +1050,9 @@ export default function WorkspacePage() {
                     onAnalyze={handleAnalyze}
                     isAnalyzing={isAnalyzing}
                     canAnalyze={canAnalyze}
+                    analyzeDisabledReason={analyzeDisabledReason}
+                    onOpenFiles={() => setMobileSidebarOpen(true)}
+                    language={getLanguageFromFilename(activeFileName)}
                     onPreviewFix={handlePreviewFix}
                     canPreviewFix={Boolean(diffData)}
                     onApplyFix={() => applyFixActionRef.current?.()}

@@ -135,9 +135,24 @@ apps/api/
 | `DATABASE_CONNECT_TIMEOUT` | No | Connection timeout in seconds (default: `5`) |
 | `APP_ENV` | No | Environment name (default: `development`) |
 | `LOG_LEVEL` | No | Log level (default: `INFO`) |
+| `AI_PROVIDER` | No | Primary text provider: `groq` (default) or `gemini` |
+| `GROQ_API_KEY` | For Groq | GroqCloud server-side API key |
+| `GROQ_MODEL` | No | Groq model (default: `openai/gpt-oss-120b`) |
+| `AI_FALLBACK_PROVIDER` | No | Transient-failure fallback provider (default: `gemini`; set empty to disable) |
+| `GEMINI_API_KEY` | For Gemini | Gemini fallback and the default Gemini embeddings provider |
+| `GEMINI_MODEL` | No | Gemini text model (default: `gemini-2.5-flash`) |
+| `EMBEDDING_PROVIDER` | No | Separate RAG embedding provider (default: `gemini`) |
 | `RUN_DATABASE_INTEGRATION_TESTS` | No | Set to `1` to enable live DB integration tests |
 
 Credentials are read from `.env` or the process environment. They are never hard-coded in source.
+AI text analysis retries transient provider failures and uses the configured fallback only for
+rate limits, upstream outages, timeouts, and temporary network failures. RAG embeddings remain
+independent of text generation and continue to use Gemini by default.
+
+Google marks `gemini-2.5-flash` as deprecated; API requests using that identifier are automatically
+routed to `gemini-3.5-flash-lite` at the replacement model's rates. Set `GEMINI_MODEL` explicitly
+to choose a currently supported model. Groq's public model catalog lists model-specific usage
+pricing and developer-plan limits; verify account entitlements before making live requests.
 
 ## API Versioning
 

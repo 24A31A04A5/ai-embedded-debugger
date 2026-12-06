@@ -142,16 +142,55 @@ export function AIAnalysisPanel({
 
     // Helper to parse accumulated text into diagnosis result
     const parseDiagnosisFromStream = (text: string): DiagnosisResult | null => {
+      // First, try to find a complete JSON object in the stream.
+      // The stream may contain multiple JSON objects, so we look for the last one
+      // that contains problem_observed (the key that identifies a diagnosis result).
       try {
-        // Try to find the complete diagnosis JSON in the stream
+        // Try parsing the entire text as complete JSON first
+        const candidates: string[] = [];
+        let depth = 0;
+        let startIndex = -1;
+
+        for (let i = 0; i < text.length; i++) {
+          const char = text[i];
+          if (char === "{") {
+            if (depth === 0) startIndex = i;
+            depth++;
+          } else if (char === "}") {
+            depth--;
+            if (depth === 0 && startIndex !== -1) {
+              candidates.push(text.slice(startIndex, i + 1));
+              startIndex = -1;
+            }
+          }
+        }
+
+        // Try to parse candidates in reverse order (prefer the last/most complete one)
+        for (const candidate of candidates.reverse()) {
+          if (candidate.includes('"problem_observed"')) {
+            try {
+              return JSON.parse(candidate) as DiagnosisResult;
+            } catch {
+              continue;
+            }
+          }
+        }
+      } catch {
+        // Fall through to regex approach
+      }
+
+      // Fallback: try regex approach for simpler cases
+      // This handles cases where JSON might be embedded or partially formed
+      try {
         const match = text.match(/{[\s\S]*"problem_observed"[\s\S]*}/);
         if (match) {
           return JSON.parse(match[0]) as DiagnosisResult;
         }
-        return null;
       } catch {
-        return null;
+        // Fall through
       }
+
+      return null;
     };
 
     const handleData = (chunk: { type: "text" | "done" | "error"; content: string; timestamp?: string }) => {

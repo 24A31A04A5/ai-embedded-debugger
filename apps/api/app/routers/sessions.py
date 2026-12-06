@@ -1,21 +1,22 @@
 from __future__ import annotations
 
-import json
+import logging
 import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
-from app.ai.gemini import analyze_debugging_context
+from app.ai.errors import get_ai_error_detail, log_ai_failure
+from app.ai.providers import analyze_debugging_context
 from app.core.auth import get_current_user
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.rate_limiter import check_ai_rate_limit
 from app.models.debug_message import DebugMessage
 from app.models.debug_session import DebugSession
 from app.models.project import Project
 from app.models.user import User
-
 from app.schemas.debug import DebugResponse
 from app.schemas.session import (
     DebugSessionCreate,
@@ -76,17 +77,34 @@ def create_debug_session(
     context_service = ContextAssemblyService(db=db, storage=storage)
     retrieval_service = DocumentRetrievalService(db=db)
 
-    assembled_context = context_service.assemble_context(
-        project_id=project_id,
-        current_user=current_user,
-        firmware_code=request.firmware_code,
-        compiler_output=request.compiler_output,
-        serial_logs=request.serial_logs,
-        user_question=request.user_question,
-        selected_file_ids=request.selected_file_ids,
-        selected_document_ids=request.selected_document_ids,
-        retrieval_service=retrieval_service,
-    )
+    # Assemble context (wrapped to handle exceptions via get_ai_error_detail)
+    try:
+        assembled_context = context_service.assemble_context(
+            project_id=project_id,
+            current_user=current_user,
+            firmware_code=request.firmware_code,
+            compiler_output=request.compiler_output,
+            serial_logs=request.serial_logs,
+            user_question=request.user_question,
+            selected_file_ids=request.selected_file_ids,
+            selected_document_ids=request.selected_document_ids,
+            board_type=request.board_type,
+            retrieval_service=retrieval_service,
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        log_ai_failure(
+            logging.getLogger(__name__),
+            "Context assembly",
+            e,
+            [project.name, str(project_id)],
+        )
+        error_detail = get_ai_error_detail(e)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=error_detail["message"],
+        ) from e
 
     # Auto-generate a title from the user question or firmware code if not explicitly given
     title = request.title
@@ -97,19 +115,36 @@ def create_debug_session(
             first_line = request.firmware_code.strip().split("\n")[0][:80]
             title = first_line if first_line else "Debug Session"
 
+    settings = get_settings()
+
     # Call the AI with assembled context
     try:
-        diagnosis: DebugResponse = analyze_debugging_context(assembled_context)
+        if settings.enable_mock_ai_responses:
+            from app.ai.mock_responses import get_mock_diagnosis
+
+            diagnosis: DebugResponse = get_mock_diagnosis(assembled_context)
+        else:
+            diagnosis = analyze_debugging_context(assembled_context)
     except Exception as e:
-        import logging
-
-        from app.core.security import sanitize_error_detail, sanitize_secrets
-
-        logging.getLogger(__name__).error("AI Analysis failed: %s", sanitize_secrets(str(e)))
-        error_msg = sanitize_error_detail(e)
+        log_ai_failure(
+            logging.getLogger(__name__),
+            "AI analysis",
+            e,
+            [
+                settings.groq_api_key,
+                settings.gemini_api_key,
+                assembled_context.user_question,
+                assembled_context.firmware_code,
+                assembled_context.compiler_output,
+                assembled_context.serial_logs,
+                *(item.content for item in assembled_context.uploaded_files),
+                *(item.content for item in assembled_context.session_history),
+                *(item.snippet for item in assembled_context.document_context),
+            ],
+        )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"AI Analysis failed: {error_msg}",
+            detail=get_ai_error_detail(e)["message"],
         ) from e
 
     # Create the session

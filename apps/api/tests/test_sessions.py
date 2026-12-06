@@ -6,14 +6,16 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi.testclient import TestClient
 
+from app.ai.errors import AIFallbackError, AIProviderError
 from app.core.auth import get_current_user
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.main import app
 from app.models.debug_message import DebugMessage
 from app.models.debug_session import DebugSession
-from app.models.feedback import Feedback
 from app.models.project import Project
 from app.models.user import User
+from app.schemas.context import AssembledDebugContext, ProjectContext
 from app.schemas.debug import DebugResponse
 
 
@@ -94,6 +96,128 @@ def test_create_session_calls_ai_and_persists(mock_user: User, mock_project: Pro
         ]
         assert len(domain_adds) == 3
         assert mock_db.commit.called
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_failed_ai_fallback_does_not_create_session(
+    mock_user: User,
+    mock_project: Project,
+) -> None:
+    mock_db = MagicMock()
+    mock_db.query.return_value.filter.return_value.first.return_value = mock_project
+    app.dependency_overrides[get_current_user] = lambda: mock_user
+    app.dependency_overrides[get_db] = lambda: mock_db
+    context = AssembledDebugContext(
+        project=ProjectContext(
+            project_id=mock_project.id,
+            project_name=mock_project.name,
+        ),
+        firmware_code="void setup() {}",
+    )
+    primary_error = AIProviderError("groq", "upstream_unavailable", retryable=True)
+    fallback_error = AIProviderError("gemini", "upstream_unavailable", retryable=True)
+
+    client = TestClient(app)
+    try:
+        with (
+            patch(
+                "app.routers.sessions.get_settings",
+                return_value=get_settings().model_copy(update={"enable_mock_ai_responses": False}),
+            ),
+            patch("app.routers.sessions.ContextAssemblyService") as context_service,
+            patch(
+                "app.routers.sessions.analyze_debugging_context",
+                side_effect=AIFallbackError(primary_error, fallback_error),
+            ),
+        ):
+            context_service.return_value.assemble_context.return_value = context
+            response = client.post(
+                f"/v1/projects/{mock_project.id}/sessions",
+                json={
+                    "firmware_code": "void setup() {}",
+                    "compiler_output": "",
+                    "serial_logs": "",
+                },
+            )
+
+        assert response.status_code == 500
+        assert "primary AI provider and its configured fallback" in response.json()["detail"]
+        mock_db.add.assert_not_called()
+        mock_db.commit.assert_not_called()
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_create_session_uses_mock_analysis_when_enabled(
+    mock_user: User,
+    mock_project: Project,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mock_db = MagicMock()
+    mock_db.query.return_value.filter.return_value.first.return_value = mock_project
+
+    def fake_refresh(obj: object) -> None:
+        if isinstance(obj, DebugSession):
+            obj.created_at = datetime.now(UTC)
+            obj.updated_at = datetime.now(UTC)
+            obj.messages = [  # type: ignore[attr-defined]
+                call.args[0]
+                for call in mock_db.add.call_args_list
+                if isinstance(call.args[0], DebugMessage) and call.args[0].session_id == obj.id
+            ]
+            for message in obj.messages:  # type: ignore[attr-defined]
+                message.created_at = datetime.now(UTC)
+
+    mock_db.refresh.side_effect = fake_refresh
+
+    app.dependency_overrides[get_current_user] = lambda: mock_user
+    app.dependency_overrides[get_db] = lambda: mock_db
+    mock_context = AssembledDebugContext(
+        project=ProjectContext(
+            project_id=mock_project.id,
+            project_name=mock_project.name,
+        ),
+        firmware_code="void loop() { delay(1000); }",
+    )
+    monkeypatch.setattr(
+        "app.routers.sessions.get_settings",
+        lambda: type(
+            "MockSettings",
+            (),
+            {"enable_mock_ai_responses": True, "gemini_api_key": ""},
+        )(),
+    )
+
+    client = TestClient(app)
+    try:
+        with (
+            patch("app.routers.sessions.ContextAssemblyService") as context_service,
+            patch(
+                "app.routers.sessions.analyze_debugging_context",
+                side_effect=AssertionError("Gemini must not be called in mock mode"),
+            ),
+        ):
+            context_service.return_value.assemble_context.return_value = mock_context
+            response = client.post(
+                f"/v1/projects/{mock_project.id}/sessions",
+                json={
+                    "firmware_code": "void loop() { delay(1000); }",
+                    "compiler_output": "",
+                    "serial_logs": "",
+                },
+            )
+
+        assert response.status_code == 201
+        assistant_message = next(
+            message for message in response.json()["messages"] if message["role"] == "assistant"
+        )
+        diagnosis = json.loads(assistant_message["content"])
+        assert diagnosis["problem_observed"].startswith(
+            "Mock analysis: Potential timing/blocking issue."
+        )
+        assert "Replace blocking delays" in diagnosis["proposed_fix"]
+        assert "MOCK response for development only" in diagnosis["risks_limitations"]
     finally:
         app.dependency_overrides.clear()
 

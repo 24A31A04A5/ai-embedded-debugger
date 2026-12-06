@@ -1,5 +1,21 @@
 @import "tailwindcss";
 
+.embediq-logo-light {
+  display: block;
+}
+
+.embediq-logo-dark {
+  display: none;
+}
+
+html.dark .embediq-logo-light {
+  display: none;
+}
+
+html.dark .embediq-logo-dark {
+  display: block;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);

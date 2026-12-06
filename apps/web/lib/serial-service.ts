@@ -126,6 +126,7 @@ export class MockSerialStream {
   private portInfo: SerialPortInfo;
   private config: MockSerialConfig;
   private crashTriggered: boolean = false;
+  private scheduledTimeouts = new Set<number>();
 
   constructor(config: MockSerialConfig) {
     this.config = config;
@@ -193,6 +194,8 @@ export class MockSerialStream {
       window.clearInterval(this.intervalId);
       this.intervalId = null;
     }
+    this.scheduledTimeouts.forEach((timeoutId) => window.clearTimeout(timeoutId));
+    this.scheduledTimeouts.clear();
   }
 
   pause(): void {
@@ -217,9 +220,11 @@ export class MockSerialStream {
     ];
 
     banner.forEach((line, index) => {
-      setTimeout(() => {
+      const timeoutId = window.setTimeout(() => {
+        this.scheduledTimeouts.delete(timeoutId);
         this.emitMessage(line + "\n");
       }, index * 50);
+      this.scheduledTimeouts.add(timeoutId);
     });
   }
 
@@ -575,6 +580,7 @@ export class MockSerialConnectionImpl implements MockSerialConnection {
   private mockStream: MockSerialStream;
   private messageHandlers: ((data: SerialMessage) => void)[] = [];
   private state: SerialConnectionState;
+  private unsubscribeFromStream: (() => void) | null = null;
 
   constructor(config: MockSerialConfig) {
     this.mockStream = new MockSerialStream(config);
@@ -589,23 +595,16 @@ export class MockSerialConnectionImpl implements MockSerialConnection {
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   async connect(_config?: SerialConnectionConfig): Promise<void> {
-    this.state.isListening = true;
-    this.mockStream.start();
-
-    const unpatch = this.mockStream.onMessage((message) => {
-      this.messageHandlers.forEach(h => h(message));
-    });
-    (this as Record<string, unknown>)._cleanup = unpatch;
+    this.start();
   }
 
   async disconnect(): Promise<void> {
-    if (this.state.isListening) {
-      this.state.isListening = false;
-    }
     this.mockStream.stop();
-    const cleanup = (this as Record<string, unknown>)._cleanup;
-    if (typeof cleanup === "function") {
-      cleanup();
+    this.unsubscribeFromStream?.();
+    this.unsubscribeFromStream = null;
+    if (this.state.isListening) {
+      this.state = { ...this.state, isListening: false };
+      this.onStateChange(this.state);
     }
   }
 
@@ -630,14 +629,24 @@ export class MockSerialConnectionImpl implements MockSerialConnection {
 
   start(): void {
     if (!this.state.isListening) {
+      if (!this.unsubscribeFromStream) {
+        this.unsubscribeFromStream = this.mockStream.onMessage((message) => {
+          this.onRawData(message.raw);
+          this.messageHandlers.forEach((handler) => handler(message));
+        });
+      }
       this.mockStream.start();
-      this.state.isListening = true;
+      this.state = { ...this.state, isListening: true };
+      this.onStateChange(this.state);
     }
   }
 
   stop(): void {
     this.mockStream.stop();
-    this.state.isListening = false;
+    if (this.state.isListening) {
+      this.state = { ...this.state, isListening: false };
+      this.onStateChange(this.state);
+    }
   }
 
   pause(): void {

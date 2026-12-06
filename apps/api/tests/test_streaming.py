@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import json
+import asyncio
 import uuid
 from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -15,7 +15,6 @@ from app.core.database import get_db
 from app.main import app
 from app.models.project import Project
 from app.models.user import User
-from app.schemas.debug import DebugRequest, DebugResponse
 
 
 @pytest.fixture
@@ -75,7 +74,9 @@ class TestStreamingEndpoint:
 
         # Patch the services at module level
         with patch("app.routers.debug.ContextAssemblyService", return_value=mock_context_service):
-            with patch("app.routers.debug.DocumentRetrievalService", return_value=mock_retrieval_service):
+            with patch(
+                "app.routers.debug.DocumentRetrievalService", return_value=mock_retrieval_service
+            ):
                 with patch("app.routers.debug.analyze_debugging_context_stream") as mock_stream:
                     # Mock async generator
                     async def mock_generator():
@@ -96,7 +97,9 @@ class TestStreamingEndpoint:
                             },
                         )
                         assert response.status_code == 200
-                        assert response.headers["content-type"] == "text/event-stream; charset=utf-8"
+                        assert (
+                            response.headers["content-type"] == "text/event-stream; charset=utf-8"
+                        )
                         assert response.headers["cache-control"] == "no-cache"
                         assert response.headers["connection"] == "keep-alive"
                     finally:
@@ -131,11 +134,16 @@ class TestStreamingEndpoint:
         mock_retrieval_service = MagicMock(spec=DocumentRetrievalService)
 
         with patch("app.routers.debug.ContextAssemblyService", return_value=mock_context_service):
-            with patch("app.routers.debug.DocumentRetrievalService", return_value=mock_retrieval_service):
+            with patch(
+                "app.routers.debug.DocumentRetrievalService", return_value=mock_retrieval_service
+            ):
                 with patch("app.routers.debug.analyze_debugging_context_stream") as mock_stream:
+
                     async def mock_generator():
                         yield '{"problem_observed": "Serial not declared"}'
-                        yield '{"likely_causes": [{"cause": "Missing include", "plausibility": 0.9}]}'
+                        yield (
+                            '{"likely_causes": [{"cause": "Missing include", "plausibility": 0.9}]}'
+                        )
 
                     mock_stream.return_value = mock_generator()
 
@@ -192,13 +200,17 @@ class TestStreamingEndpoint:
         mock_retrieval_service = MagicMock(spec=DocumentRetrievalService)
 
         with patch("app.routers.debug.ContextAssemblyService", return_value=mock_context_service):
-            with patch("app.routers.debug.DocumentRetrievalService", return_value=mock_retrieval_service):
+            with patch(
+                "app.routers.debug.DocumentRetrievalService", return_value=mock_retrieval_service
+            ):
                 with patch("app.routers.debug.analyze_debugging_context_stream") as mock_stream:
+
                     async def mock_generator():
                         for i in range(10):
                             yield f"Chunk {i}"
                             # Simulate small delay
                             import asyncio
+
                             await asyncio.sleep(0.01)
 
                     mock_stream.return_value = mock_generator()
@@ -239,7 +251,9 @@ class TestStreamingEndpoint:
         mock_retrieval_service = MagicMock(spec=DocumentRetrievalService)
 
         with patch("app.routers.debug.ContextAssemblyService", return_value=mock_context_service):
-            with patch("app.routers.debug.DocumentRetrievalService", return_value=mock_retrieval_service):
+            with patch(
+                "app.routers.debug.DocumentRetrievalService", return_value=mock_retrieval_service
+            ):
                 with patch("app.routers.debug.analyze_debugging_context_stream") as mock_stream:
                     with patch("app.routers.debug.get_settings") as mock_settings:
                         mock_settings.return_value = MagicMock(
@@ -253,6 +267,7 @@ class TestStreamingEndpoint:
                             for i in range(100):
                                 yield f"Chunk {i}"
                                 import asyncio
+
                                 await asyncio.sleep(0.1)
 
                         mock_stream.return_value = mock_generator()
@@ -297,7 +312,9 @@ class TestStreamingHeartbeat:
         mock_retrieval_service = MagicMock(spec=DocumentRetrievalService)
 
         with patch("app.routers.debug.ContextAssemblyService", return_value=mock_context_service):
-            with patch("app.routers.debug.DocumentRetrievalService", return_value=mock_retrieval_service):
+            with patch(
+                "app.routers.debug.DocumentRetrievalService", return_value=mock_retrieval_service
+            ):
                 with patch("app.routers.debug.analyze_debugging_context_stream") as mock_stream:
                     with patch("app.routers.debug.get_settings") as mock_settings:
                         mock_settings.return_value = MagicMock(
@@ -311,6 +328,7 @@ class TestStreamingHeartbeat:
                             for i in range(5):
                                 yield f"Chunk {i}"
                                 import asyncio
+
                                 await asyncio.sleep(0.2)  # 200ms delay between chunks
 
                         mock_stream.return_value = mock_generator()
@@ -329,7 +347,7 @@ class TestStreamingHeartbeat:
                                 content = ""
                                 for chunk in response.iter_text():
                                     content += chunk
-                                # Heartbeat comments start with ":" followed by space and "heartbeat"
+                                # SSE heartbeat comments begin with ": heartbeat".
                                 assert ": heartbeat" in content
                         finally:
                             app.dependency_overrides.clear()
@@ -367,8 +385,11 @@ class TestStreamingErrorHandling:
         mock_retrieval_service = MagicMock(spec=DocumentRetrievalService)
 
         with patch("app.routers.debug.ContextAssemblyService", return_value=mock_context_service):
-            with patch("app.routers.debug.DocumentRetrievalService", return_value=mock_retrieval_service):
+            with patch(
+                "app.routers.debug.DocumentRetrievalService", return_value=mock_retrieval_service
+            ):
                 with patch("app.routers.debug.analyze_debugging_context_stream") as mock_stream:
+
                     async def mock_generator():
                         yield "First chunk"
                         raise Exception("AI service unavailable")
@@ -390,7 +411,8 @@ class TestStreamingErrorHandling:
                             for chunk in response.iter_text():
                                 content += chunk
                             assert "error" in content.lower()
-                            assert "AI service unavailable" in content
+                            assert "AI_PROVIDER_UNAVAILABLE" in content
+                            assert "AI service unavailable" not in content
                     finally:
                         app.dependency_overrides.clear()
 
@@ -415,14 +437,19 @@ class TestStreamingErrorHandling:
         # Mock get_current_user dependency to raise HTTPException for unauthorized
         def mock_auth_failure():
             from fastapi import HTTPException, status
-            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
+
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated"
+            )
 
         app.dependency_overrides[get_current_user] = mock_auth_failure
 
         # Mock services to prevent context assembly errors
         mock_context_service = MagicMock()
         mock_context_service.assemble_context.return_value = MagicMock()
-        app.dependency_overrides["app.routers.debug.ContextAssemblyService"] = lambda: mock_context_service
+        app.dependency_overrides["app.routers.debug.ContextAssemblyService"] = lambda: (
+            mock_context_service
+        )
 
         client = TestClient(app)
         try:
@@ -462,9 +489,9 @@ class TestStreamingAnalytics:
             stream_heartbeat_seconds=15,
         )
 
+        from app.services.analytics import AnalyticsService
         from app.services.context_assembly import ContextAssemblyService
         from app.services.retrieval import DocumentRetrievalService
-        from app.services.analytics import AnalyticsService
 
         mock_context_service = MagicMock(spec=ContextAssemblyService)
         mock_context_service.assemble_context.return_value = MagicMock()
@@ -472,9 +499,12 @@ class TestStreamingAnalytics:
         mock_retrieval_service = MagicMock(spec=DocumentRetrievalService)
 
         with patch("app.routers.debug.ContextAssemblyService", return_value=mock_context_service):
-            with patch("app.routers.debug.DocumentRetrievalService", return_value=mock_retrieval_service):
+            with patch(
+                "app.routers.debug.DocumentRetrievalService", return_value=mock_retrieval_service
+            ):
                 with patch("app.routers.debug.analyze_debugging_context_stream") as mock_stream:
                     with patch.object(AnalyticsService, "track_event") as mock_track:
+
                         async def mock_generator():
                             yield "Chunk 1"
                             yield "Chunk 2"
@@ -496,3 +526,37 @@ class TestStreamingAnalytics:
                             mock_track.assert_called()
                         finally:
                             app.dependency_overrides.clear()
+
+
+def test_gemini_stream_uses_async_client_and_closes_it() -> None:
+    from app.ai.gemini import analyze_debugging_context_stream
+
+    mock_client = MagicMock()
+    mock_client.aio.models.generate_content_stream = AsyncMock()
+    mock_client.aio.aclose = AsyncMock()
+
+    async def mock_chunks():
+        yield MagicMock(text='{"problem_observed":"mocked stream"}')
+
+    mock_client.aio.models.generate_content_stream.return_value = mock_chunks()
+
+    async def collect_chunks() -> list[str]:
+        return [
+            chunk
+            async for chunk in analyze_debugging_context_stream(
+                "firmware source",
+                "compiler output",
+                "serial log",
+            )
+        ]
+
+    with patch("app.ai.gemini.genai.Client", return_value=mock_client):
+        chunks = asyncio.run(collect_chunks())
+
+    assert chunks == ['{"problem_observed":"mocked stream"}']
+    from app.core.config import get_settings
+
+    assert mock_client.aio.models.generate_content_stream.await_args.kwargs["model"] == (
+        get_settings().gemini_model
+    )
+    mock_client.aio.aclose.assert_awaited_once()
