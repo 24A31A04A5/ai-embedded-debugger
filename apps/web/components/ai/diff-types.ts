@@ -36,6 +36,8 @@ export type UseDiffPreviewStateProps = {
   diagnosis: DiagnosisResult | null;
   /** The currently active filename */
   activeFileName?: string;
+  /** The original firmware code that was analyzed by the AI */
+  originalFirmwareCode?: string;
 };
 
 /**
@@ -66,6 +68,7 @@ export type UseDiffPreviewStateReturn = {
 export function useDiffPreviewState({
   diagnosis,
   activeFileName,
+  originalFirmwareCode = "",
 }: UseDiffPreviewStateProps): UseDiffPreviewStateReturn {
   const [diffPreviewProps, setDiffPreviewProps] =
     useState<CodeDiffPreviewProps | null>(null);
@@ -103,13 +106,15 @@ export function useDiffPreviewState({
     // Priority 1: corrected_code (full replacement)
     if (diagnosis.corrected_code?.trim()) {
       suggestedCode = diagnosis.corrected_code.trim();
-      originalCode = diagnosis.problem_observed || "";
+      // Use the actual firmware code that was analyzed, not problem_observed text
+      originalCode = originalFirmwareCode;
       fullReplacement = true;
     }
     // Priority 2: proposed_fix (may be snippet or description)
     else if (diagnosis.proposed_fix?.trim()) {
       suggestedCode = diagnosis.proposed_fix.trim();
-      originalCode = diagnosis.problem_observed || "";
+      // Use the actual firmware code that was analyzed, not problem_observed text
+      originalCode = originalFirmwareCode;
       fullReplacement = false;
     }
     // Priority 3: First compiler message with suggested_fix
@@ -119,7 +124,8 @@ export function useDiffPreviewState({
       );
       if (messageWithFix) {
         suggestedCode = messageWithFix.suggested_fix!.trim();
-        originalCode = diagnosis.problem_observed || "";
+        // Use the actual firmware code that was analyzed, not problem_observed text
+        originalCode = originalFirmwareCode;
         fullReplacement = false;
       }
     }

@@ -94,8 +94,33 @@ vi.mock("@/components/workspace", () => ({
       </button>
     </section>
   ),
-  DiagnosticTabs: () => null,
+  DiagnosticTabs: ({
+    serialLogs,
+    onSerialChange,
+    includeSerialLogsInAnalysis,
+    onIncludeSerialLogsInAnalysisChange,
+  }: {
+    serialLogs: string;
+    onSerialChange: (value: string) => void;
+    includeSerialLogsInAnalysis: boolean;
+    onIncludeSerialLogsInAnalysisChange: (include: boolean) => void;
+  }) => (
+    <div>
+      <textarea
+        aria-label="Serial / UART Logs"
+        value={serialLogs}
+        onChange={(event) => onSerialChange(event.target.value)}
+      />
+      <input
+        type="checkbox"
+        aria-label="Include serial logs in AI analysis"
+        checked={includeSerialLogsInAnalysis}
+        onChange={(event) => onIncludeSerialLogsInAnalysisChange(event.target.checked)}
+      />
+    </div>
+  ),
   CodeDiffPreview: () => null,
+  WorkspaceFooter: () => null,
 }));
 
 vi.mock("@/components/workspace/CreateProjectDialog", () => ({
@@ -217,6 +242,45 @@ afterEach(() => {
 });
 
 describe("Workspace upload and Analyze flow", () => {
+  it("includes captured serial logs in AI context only when explicitly selected", async () => {
+    render(<WorkspacePage />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open file explorer" }));
+    fireEvent.change(screen.getByLabelText("Upload source file"), {
+      target: { files: [makeFile()] },
+    });
+    await screen.findByRole("textbox", { name: "Monaco Editor" });
+
+    fireEvent.change(screen.getByLabelText("Serial / UART Logs"), {
+      target: { value: "physical UART: boot complete\n" },
+    });
+    const analyzeButton = screen.getByRole("button", { name: "Analyze editor" });
+    fireEvent.click(analyzeButton);
+    await waitFor(() => expect(mocks.createSession).toHaveBeenCalledOnce());
+    expect(mocks.createSession.mock.calls[0][3]).toBe("");
+    await screen.findByRole("status");
+
+    fireEvent.click(screen.getByLabelText("Include serial logs in AI analysis"));
+    expect((analyzeButton as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(analyzeButton);
+
+    await waitFor(() =>
+      expect(mocks.createSession).toHaveBeenNthCalledWith(
+        2,
+        project.id,
+        "void setup() {}",
+        "",
+        "physical UART: boot complete\n",
+        undefined,
+        {
+          selectedFileIds: [],
+          selectedDocumentIds: [],
+          boardType: undefined,
+        }
+      )
+    );
+  });
+
   it("opens the explorer, loads an uploaded .ino into the editor, and renders mocked analysis", async () => {
     render(<WorkspacePage />);
 

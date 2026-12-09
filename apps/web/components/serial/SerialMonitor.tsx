@@ -20,7 +20,6 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
-import { CodeEditor } from "@/components/CodeEditor";
 import {
   Tooltip,
   TooltipTrigger,
@@ -33,6 +32,7 @@ import {
   type MockSerialConnection,
   WebSerialConnection,
   type SerialConnection,
+  type SerialConnectionState,
   ESP32_PORT_FILTERS,
   type SerialConnectionConfig,
   parseESP32CrashLog,
@@ -68,20 +68,27 @@ const useToast = () => {
 };
 
 interface SerialMonitorProps {
+  value?: string;
   onChange?: (v: string) => void;
+  onDataSource?: (source: SerialLogSource) => void;
   isMockMode?: boolean;
   deviceType?: string;
   crashScenario?: "watchdog" | "brownout" | "panic" | "stack_overflow" | "none";
   className?: string;
 }
 
+export type SerialLogSource = "simulator" | "physical" | "imported";
+
 export function SerialMonitor({
+  value,
   onChange,
-  isMockMode = true,
+  onDataSource,
+  isMockMode: initialMockMode = true,
   deviceType = "esp32",
   crashScenario = "none",
   className = "",
 }: SerialMonitorProps) {
+  const [isMockMode, setIsMockMode] = useState(initialMockMode);
   const [connection, setConnection] = useState<MockSerialConnection | SerialConnection | null>(null);
   const [portInfo, setPortInfo] = useState<string>("Not connected");
   const [isListening, setIsListening] = useState(false);
@@ -90,12 +97,44 @@ export function SerialMonitor({
   const [showCrashAnalysis, setShowCrashAnalysis] = useState(false);
   const [crashAnalysis, setCrashAnalysis] = useState<CrashAnalysis | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
+  const [logs, setLogs] = useState(value ?? "");
   const { toastFn } = useToast();
 
   const serialRef = useRef<MockSerialConnection | SerialConnection | null>(null);
-  const bufferRef = useRef<string>("");
+  const bufferRef = useRef<string>(value ?? "");
+  const outputRef = useRef<HTMLDivElement>(null);
+  const shouldAutoScrollRef = useRef(true);
   const onChangeRef = useRef(onChange);
+  const onDataSourceRef = useRef(onDataSource);
+  const sourceRef = useRef<SerialLogSource>(initialMockMode ? "simulator" : "physical");
+  const visibleLogs = value ?? logs;
   onChangeRef.current = onChange;
+  onDataSourceRef.current = onDataSource;
+  sourceRef.current = isMockMode ? "simulator" : "physical";
+  const lineCount = visibleLogs
+    ? visibleLogs.split(/\r\n|\r|\n/).length - (/\r?\n$/.test(visibleLogs) ? 1 : 0)
+    : 0;
+
+  useEffect(() => {
+    if (value === undefined || value === bufferRef.current) return;
+    bufferRef.current = value;
+    setLogs(value);
+  }, [value]);
+
+  useEffect(() => {
+    const output = outputRef.current;
+    if (output && shouldAutoScrollRef.current) {
+      output.scrollTop = output.scrollHeight;
+    }
+  }, [logs]);
+
+  const appendData = useCallback((data: Uint8Array) => {
+    const nextLogs = bufferRef.current + new TextDecoder().decode(data);
+    bufferRef.current = nextLogs;
+    setLogs(nextLogs);
+    onChangeRef.current?.(nextLogs);
+    onDataSourceRef.current?.(sourceRef.current);
+  }, []);
 
   // Initialize mock connection on mount (if in mock mode)
   useEffect(() => {
@@ -108,17 +147,9 @@ export function SerialMonitor({
       includeBanner: true,
     };
 
-    const mockConnection = new MockSerialConnectionImpl(mockConfig);
+    const mockConnection = MockSerialConnectionImpl.getInstance(mockConfig);
 
-    mockConnection.onRawData = (data: Uint8Array) => {
-      bufferRef.current += new TextDecoder().decode(data);
-      onChangeRef.current?.(bufferRef.current);
-
-      const event = new CustomEvent("serialDataReceived");
-      window.dispatchEvent(event);
-    };
-
-    mockConnection.onStateChange = (state) => {
+    const unsubscribeStateChange = mockConnection.onStateChange((state: SerialConnectionState) => {
       setIsListening((current) =>
         current === state.isListening ? current : state.isListening
       );
@@ -128,11 +159,17 @@ export function SerialMonitor({
         );
       } else {
         const info = state.info;
-        const nextPortInfo = `${info.manufacturer || "Espressif"} ${info.product || "Unknown Device"} (${info.path || "Port"})`;
+        const nextPortInfo = `Simulated ${info.manufacturer || deviceType.toUpperCase()} ${info.product || "Device"}`;
         setPortInfo((current) =>
           current === nextPortInfo ? current : nextPortInfo
         );
       }
+    });
+
+    mockConnection.onRawData = (data: Uint8Array) => {
+      appendData(data);
+      const event = new CustomEvent("serialDataReceived");
+      window.dispatchEvent(event);
     };
 
     mockConnection.onError = (err: Error) => {
@@ -148,15 +185,13 @@ export function SerialMonitor({
     mockConnection.start();
 
     return () => {
-      mockConnection.onRawData = () => {};
-      mockConnection.onStateChange = () => {};
-      mockConnection.onError = () => {};
+      unsubscribeStateChange();
       if (serialRef.current === mockConnection) {
         serialRef.current = null;
+        mockConnection.disconnect();
       }
-      void mockConnection.disconnect();
     };
-  }, [isMockMode, deviceType, crashScenario, outputRate, toastFn]);
+  }, [appendData, isMockMode, deviceType, crashScenario, outputRate, toastFn]);
 
   useEffect(() => {
     if (isMockMode) return;
@@ -166,16 +201,14 @@ export function SerialMonitor({
       if (!activeConnection) return;
 
       serialRef.current = null;
-      activeConnection.onRawData = () => {};
-      activeConnection.onStateChange = () => {};
-      activeConnection.onError = () => {};
       void activeConnection.disconnect();
     };
   }, [isMockMode]);
 
   // Connect to real serial port (browser-only)
   const handleConnect = async () => {
-    if (!navigator.serial) {
+    setConnectionError(null);
+    if (!("serial" in navigator)) {
       setConnectionError("Web Serial API not supported in this browser");
       toastFn({
         title: "Not Supported",
@@ -185,6 +218,12 @@ export function SerialMonitor({
     }
 
     try {
+      const previousConnection = serialRef.current;
+      if (previousConnection) {
+        serialRef.current = null;
+        await previousConnection.disconnect();
+      }
+
       const config: SerialConnectionConfig = {
         baudRate,
         dataBits: 8,
@@ -197,23 +236,22 @@ export function SerialMonitor({
       const conn = new WebSerialConnection();
 
       conn.onRawData = (data: Uint8Array) => {
-        const decoded = new TextDecoder().decode(data);
-        bufferRef.current += decoded;
-        onChangeRef.current?.(bufferRef.current);
-
+        appendData(data);
         const event = new CustomEvent("serialDataReceived");
         window.dispatchEvent(event);
       };
 
-      conn.onStateChange = (state) => {
+      const stateUnsubscribe = conn.onStateChange((state: SerialConnectionState) => {
         setIsListening(state.isListening);
         const info = state.info;
-        if (info) {
-          setPortInfo(`${info.manufacturer || ""} ${info.product || "Unknown Device"} (${info.serialNumber || info.product || "Port"})`);
+        if (info?.isOpen) {
+          setPortInfo(
+            `${info.manufacturer || ""} ${info.product || "Serial device"}${info.serialNumber ? ` · ${info.serialNumber}` : ""}`
+          );
         } else {
           setPortInfo("Not connected");
         }
-      };
+      });
 
       conn.onError = (err: Error) => {
         setConnectionError(err.message);
@@ -226,13 +264,19 @@ export function SerialMonitor({
       await conn.connect(config);
 
       const info = conn.getState().info;
-      if (info) {
-        setPortInfo(`${info.manufacturer || ""} ${info.product || "Unknown Device"} (${info.serialNumber || "Port"})`);
+      if (info?.isOpen) {
+        setPortInfo(
+          `${info.manufacturer || ""} ${info.product || "Serial device"}${info.serialNumber ? ` · ${info.serialNumber}` : ""}`
+        );
       }
 
       serialRef.current = conn;
       setConnection(conn);
       setIsListening(true);
+
+      return () => {
+        stateUnsubscribe();
+      };
     } catch (err) {
       setConnectionError((err as Error).message);
       toastFn({
@@ -243,13 +287,30 @@ export function SerialMonitor({
   };
 
   const handleDisconnect = async () => {
-    if (serialRef.current) {
-      await serialRef.current.disconnect();
-    }
+    const activeConnection = serialRef.current;
     serialRef.current = null;
+    if (activeConnection) {
+      await activeConnection.disconnect();
+    }
     setConnection(null);
     setIsListening(false);
     setPortInfo("Not connected");
+  };
+
+  const handleSourceModeChange = (mode: string) => {
+    const nextIsMockMode = mode === "simulator";
+    if (nextIsMockMode === isMockMode) return;
+
+    if (!isMockMode && serialRef.current) {
+      const activeConnection = serialRef.current;
+      serialRef.current = null;
+      void activeConnection.disconnect();
+    }
+
+    setConnection(null);
+    setIsListening(false);
+    setPortInfo("Not connected");
+    setIsMockMode(nextIsMockMode);
   };
 
   // For mock mode, use start/stop; for real serial, connection is always "listening"
@@ -269,13 +330,12 @@ export function SerialMonitor({
 
   const handleClear = () => {
     bufferRef.current = "";
-    if (onChange) {
-      onChange("");
-    }
+    setLogs("");
+    onChangeRef.current?.("");
   };
 
   const handleCopy = async () => {
-    await navigator.clipboard.writeText(bufferRef.current);
+    await navigator.clipboard.writeText(visibleLogs);
     toastFn({
       title: "Copied",
       description: "Serial logs copied to clipboard",
@@ -283,7 +343,7 @@ export function SerialMonitor({
   };
 
   const handleDownload = () => {
-    const blob = new Blob([bufferRef.current], { type: "text/plain" });
+    const blob = new Blob([visibleLogs], { type: "text/plain" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -301,7 +361,7 @@ export function SerialMonitor({
   };
 
   const handleAnalyzeCrash = () => {
-    const analysis = parseESP32CrashLog(bufferRef.current);
+    const analysis = parseESP32CrashLog(visibleLogs);
     if (analysis) {
       setCrashAnalysis(analysis);
       setShowCrashAnalysis(true);
@@ -314,9 +374,9 @@ export function SerialMonitor({
   };
 
   return (
-    <div className={`flex flex-col h-full ${className}`}>
+    <div className={`flex h-full min-h-0 flex-col ${className}`}>
       {/* Premium Connection Header */}
-      <div className="flex items-center justify-between p-3 bg-muted/30 border-b border-border/30">
+      <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-muted/30 border-b border-border/30">
         {/* Device Info Section */}
         <div className="flex flex-col gap-1 min-w-0">
           <div className="flex items-center gap-2">
@@ -325,8 +385,15 @@ export function SerialMonitor({
               SERIAL MONITOR
             </span>
           </div>
-          <div className="flex items-center gap-3 text-xs text-muted-foreground/70">
-            <span className="font-medium text-foreground">{portInfo}</span>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground/70">
+            <span className="min-w-0 break-words font-medium text-foreground">{portInfo}</span>
+            <Badge
+              variant="outline"
+              data-testid="serial-connection-mode"
+              className="text-xs px-2 py-0 h-5 font-mono"
+            >
+              {isMockMode ? "Simulated" : "Web Serial"}
+            </Badge>
             <Badge variant="outline" className="text-xs px-2 py-0 h-5 font-mono">
               {isListening ? "Active" : "Idle"}
             </Badge>
@@ -334,7 +401,7 @@ export function SerialMonitor({
         </div>
 
         {/* Configuration Section */}
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <div className="flex items-center gap-1.5">
             <Database className="h-3 w-3 text-muted-foreground/60" />
             <Label htmlFor="baud-rate" className="text-xs text-muted-foreground/70">Baud:</Label>
@@ -347,6 +414,20 @@ export function SerialMonitor({
               disabled={isListening || (!isMockMode && !!connection)}
             />
             <span className="text-xs text-muted-foreground/60">bps</span>
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <Label htmlFor="serial-source-mode">Source:</Label>
+            <select
+              id="serial-source-mode"
+              aria-label="Serial source mode"
+              value={isMockMode ? "simulator" : "physical"}
+              onChange={(event) => handleSourceModeChange(event.target.value)}
+              className="h-7 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+            >
+              <option value="simulator">Simulator</option>
+              <option value="physical">Physical Web Serial</option>
+            </select>
           </div>
 
           {isMockMode && (
@@ -368,53 +449,36 @@ export function SerialMonitor({
         {/* Connection Action Buttons */}
         <div className="flex items-center gap-1.5">
           {!isMockMode && (
-            <>
-              {!isListening ? (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={connection ? handleDisconnect : handleConnect}
-                      className="h-7 px-3 text-xs font-mono"
-                    >
-                      {connection ? (
-                        <>
-                          <X className="h-3 w-3 mr-1" />
-                          Disconnect
-                        </>
-                      ) : (
-                        <>
-                          <Activity className="h-3 w-3 mr-1" />
-                          Connect Device
-                        </>
-                      )}
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom">
-                    {connection ? "Disconnect from serial device" : "Connect to serial device via Web Serial API"}
-                  </TooltipContent>
-                </Tooltip>
-              ) : (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={handleDisconnect}
-                      className="h-7 px-3 text-xs font-mono"
-                    >
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={isListening ? handleDisconnect : handleConnect}
+                  className="h-7 px-3 text-xs font-mono"
+                >
+                  {isListening ? (
+                    <>
                       <X className="h-3 w-3 mr-1" />
                       Disconnect
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent side="bottom">Disconnect from serial device</TooltipContent>
-                </Tooltip>
-              )}
-            </>
+                    </>
+                  ) : (
+                    <>
+                      <Activity className="h-3 w-3 mr-1" />
+                      {connection ? "Reconnect" : "Connect Device"}
+                    </>
+                  )}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {isListening
+                  ? "Disconnect from serial device"
+                  : "Connect to serial device via Web Serial API"}
+              </TooltipContent>
+            </Tooltip>
           )}
 
-          {isListening && (
+          {isMockMode && isListening && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -431,7 +495,7 @@ export function SerialMonitor({
             </Tooltip>
           )}
 
-          {!isListening && connection && (
+          {isMockMode && !isListening && connection && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button
@@ -451,7 +515,7 @@ export function SerialMonitor({
       </div>
 
       {/* Premium Action Toolbar */}
-      <div className="flex items-center gap-1.5 p-2 bg-muted/20 border-b border-border/30">
+      <div className="flex flex-wrap items-center gap-1.5 p-2 bg-muted/20 border-b border-border/30">
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -459,7 +523,7 @@ export function SerialMonitor({
               variant="ghost"
               onClick={handleClear}
               className="h-7 px-2.5 text-xs font-mono hover:bg-accent/50"
-              disabled={!bufferRef.current}
+              disabled={!visibleLogs}
             >
               <RotateCcw className="h-3 w-3 mr-1" />
               Clear
@@ -475,7 +539,7 @@ export function SerialMonitor({
               variant="ghost"
               onClick={handleCopy}
               className="h-7 px-2.5 text-xs font-mono hover:bg-accent/50"
-              disabled={!bufferRef.current}
+              disabled={!visibleLogs}
             >
               <Copy className="h-3 w-3 mr-1" />
               Copy
@@ -491,7 +555,7 @@ export function SerialMonitor({
               variant="ghost"
               onClick={handleDownload}
               className="h-7 px-2.5 text-xs font-mono hover:bg-accent/50"
-              disabled={!bufferRef.current}
+              disabled={!visibleLogs}
             >
               <FileDown className="h-3 w-3 mr-1" />
               Save
@@ -513,7 +577,7 @@ export function SerialMonitor({
                 title="Simulate crash for testing"
               >
                 <Badge variant="destructive" className="h-4 px-1.5 text-xs flex items-center gap-1">
-                  <Heart className="h-3 w-3 text-red-500" />
+                  <Heart className="h-3 w-3 text-destructive" />
                   <span>Crash</span>
                 </Badge>
               </Button>
@@ -522,7 +586,7 @@ export function SerialMonitor({
           </Tooltip>
         )}
 
-        {bufferRef.current && (
+        {visibleLogs && (
           <Tooltip>
             <TooltipTrigger asChild>
               <Button
@@ -542,15 +606,30 @@ export function SerialMonitor({
             <TooltipContent side="bottom">Analyze crash log with AI</TooltipContent>
           </Tooltip>
         )}
+        <span
+          aria-label={`${lineCount} log lines`}
+          className="px-1 text-[11px] font-mono text-muted-foreground"
+        >
+          {lineCount} lines
+        </span>
       </div>
 
       {/* Main Output Area */}
-      <div className="flex-1 overflow-hidden">
-        <CodeEditor
-          value={bufferRef.current}
-          onChange={() => {}}
-          language="text"
-        />
+      <div
+        ref={outputRef}
+        role="log"
+        aria-label="Serial log output"
+        aria-live="off"
+        onScroll={(event) => {
+          const output = event.currentTarget;
+          shouldAutoScrollRef.current =
+            output.scrollHeight - output.clientHeight - output.scrollTop <= 24;
+        }}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-background px-3 py-2 text-foreground"
+      >
+        <pre className="min-h-full whitespace-pre-wrap break-words font-mono text-xs leading-5">
+          {visibleLogs}
+        </pre>
       </div>
 
       {/* Crash Analysis Modal */}
@@ -615,7 +694,7 @@ export function SerialMonitor({
         </div>
       )}
 
-      {connectionError && !connectionError.includes("API not supported") && (
+      {connectionError && (
         <div className="fixed top-4 right-4 z-[100] p-4 w-full max-w-sm">
           <Card className="bg-destructive text-destructive-foreground border-destructive shadow-lg">
             <CardHeader>

@@ -32,9 +32,13 @@ import {
   CodeWorkspace,
   DiagnosticTabs,
   CodeDiffPreview,
+  WorkspaceFooter,
   type Project,
   type DiagnosticTab,
 } from "@/components/workspace";
+import type { SerialConnectionState } from "@/lib/serial-service";
+import { WebSerialConnection } from "@/lib/serial-service";
+import type { SerialLogSource } from "@/components/serial/SerialMonitor";
 import {
   PremiumNav,
   type WorkspaceNavTarget,
@@ -71,14 +75,14 @@ function Toast({
     <div
       className={`fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 z-50 flex items-center gap-2 rounded-xl border px-4 py-3 text-sm shadow-xl backdrop-blur-xl sm:max-w-md animate-in slide-in-from-bottom-4 ${
         type === "success"
-          ? "border-[var(--color-emerald)]/40 bg-popover/90 text-[var(--color-emerald)]"
-          : "border-[var(--color-error-red)]/40 bg-popover/90 text-[var(--color-error-red)]"
+          ? "border-success/40 bg-popover/90 text-success"
+          : "border-destructive/40 bg-popover/90 text-destructive"
       }`}
     >
       {type === "success" ? (
-        <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--color-emerald)]" />
+        <CheckCircle2 className="h-4 w-4 shrink-0 text-success" />
       ) : (
-        <AlertCircle className="h-4 w-4 shrink-0 text-[var(--color-error-red)]" />
+        <AlertCircle className="h-4 w-4 shrink-0 text-destructive" />
       )}
       <span className="min-w-0 flex-1 truncate text-xs sm:text-sm font-medium text-foreground">
         {message}
@@ -116,18 +120,38 @@ export default function WorkspacePage() {
   // Active Project Content State
   const [compilerOutput, setCompilerOutput] = useState("");
   const [serialLogs, setSerialLogs] = useState("");
+  const [serialLogSources, setSerialLogSources] = useState<SerialLogSource[]>([]);
+  const [includeSerialLogsInAnalysis, setIncludeSerialLogsInAnalysis] =
+    useState(false);
   const [activeFileName, setActiveFileName] = useState<string | undefined>(undefined);
 
   // AI & Session State
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [diagnosis, setDiagnosis] = useState<DiagnosisResult | null>(null);
+  // Track the firmware code that was analyzed at diagnosis creation time (for stale detection)
+  const [firmwareCodeAnalyzed, setFirmwareCodeAnalyzed] = useState<string>("");
   const [sessions, setSessions] = useState<DebugSessionSummary[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<FeedbackResponse | null>(null);
 
   // Board Selection State
   const [selectedBoard, setSelectedBoard] = useState<BoardType | undefined>(undefined);
+
+  // Serial Connection State for Footer
+  // Uses real Web Serial state from WebSerialConnection singleton
+  const [serialConnectionState, setSerialConnectionState] = useState<SerialConnectionState>(() =>
+    WebSerialConnection.getInstance().getState()
+  );
+
+  // Wire up serial connection state changes
+  useEffect(() => {
+    const connection = WebSerialConnection.getInstance();
+    const unsubscribe = connection.onStateChange((state) => {
+      setSerialConnectionState(state);
+    });
+    return unsubscribe;
+  }, []);
 
   // Files State
   const [files, setFiles] = useState<ProjectFileMetadata[]>([]);
@@ -374,6 +398,7 @@ export default function WorkspacePage() {
             setActiveNavTarget("compiler");
           } else {
             setSerialLogs(content);
+            setSerialLogSources(content ? ["imported"] : []);
             setDiagnosticTab("serial");
             setActiveNavTarget("serial");
           }
@@ -441,6 +466,7 @@ export default function WorkspacePage() {
             setActiveNavTarget("compiler");
           } else {
             setSerialLogs(content);
+            setSerialLogSources(content ? ["imported"] : []);
             setDiagnosticTab("serial");
             setActiveNavTarget("serial");
           }
@@ -483,13 +509,15 @@ export default function WorkspacePage() {
   );
 
   // AI Diagnostic Analysis
+  const analysisSerialLogs = includeSerialLogsInAnalysis ? serialLogs : "";
+
   const handleAnalyze = async () => {
     if (isAnalyzingRef.current) return;
     if (!activeProject) {
       setAnalysisError("Select or create a project before analyzing.");
       return;
     }
-    if (!firmwareCode.trim() && !compilerOutput.trim() && !serialLogs.trim()) {
+    if (!firmwareCode.trim() && !compilerOutput.trim() && !analysisSerialLogs.trim()) {
       setAnalysisError("Open a source file or add compiler output or serial logs.");
       return;
     }
@@ -498,6 +526,8 @@ export default function WorkspacePage() {
     setIsAnalyzing(true);
     setAnalysisError(null);
     setDiagnosis(null);
+    // Reset the analyzed code reference before new analysis
+    setFirmwareCodeAnalyzed("");
     setFeedback(null);
     setActiveSessionId(null);
     // Reset diff preview state on new analysis
@@ -510,7 +540,7 @@ export default function WorkspacePage() {
         activeProject.id,
         firmwareCode,
         compilerOutput,
-        serialLogs,
+        analysisSerialLogs,
         undefined,
         {
           selectedFileIds: [],
@@ -541,6 +571,8 @@ export default function WorkspacePage() {
       } catch {
         throw new Error("The API returned an unreadable diagnosis. Please retry.");
       }
+      // Capture the firmware code that was analyzed at this moment (for stale detection)
+      setFirmwareCodeAnalyzed(firmwareCode);
       setDiagnosis(parsedDiagnosis);
     } catch (e) {
       console.error(e);
@@ -561,6 +593,7 @@ export default function WorkspacePage() {
       setActiveNavTarget("editor");
       setDiagnosis(null);
       setAnalysisError(null);
+      setFirmwareCodeAnalyzed("");
       setFeedback(null);
       // Reset diff preview state on session change
       setShowDiffPreview(false);
@@ -574,6 +607,8 @@ export default function WorkspacePage() {
         ]);
 
         const userMsg = sessionData.messages.find((m) => m.role === "user");
+        // Declare loadedCode at function scope so it can be used for firmwareCodeAnalyzed
+        let loadedCode = "";
         if (userMsg) {
           const content = userMsg.content;
           const getSection = (marker: string) => {
@@ -588,11 +623,12 @@ export default function WorkspacePage() {
           // Reset activeFileName to trigger new history
           setActiveFileName("main.c");
           // Load code into history when selecting from saved session
-          const loadedCode = getSection("firmware_code");
+          loadedCode = getSection("firmware_code");
           const loadedCompilerOutput = getSection("compiler_output");
           const loadedSerialLogs = getSection("serial_logs");
           setCompilerOutput(loadedCompilerOutput);
           setSerialLogs(loadedSerialLogs);
+          setSerialLogSources(loadedSerialLogs ? ["imported"] : []);
           if (loadedCompilerOutput) {
             setDiagnosticTab("compiler");
             setActiveNavTarget("compiler");
@@ -609,6 +645,7 @@ export default function WorkspacePage() {
 
         const aiMsg = sessionData.messages.find((m) => m.role === "assistant");
         if (aiMsg) {
+          setFirmwareCodeAnalyzed(loadedCode);
           setDiagnosis(JSON.parse(aiMsg.content));
         }
 
@@ -659,7 +696,7 @@ export default function WorkspacePage() {
   );
 
   const hasAnalysisInput = Boolean(
-    firmwareCode.trim() || compilerOutput.trim() || serialLogs.trim()
+    firmwareCode.trim() || compilerOutput.trim() || analysisSerialLogs.trim()
   );
   const canAnalyze = Boolean(activeProject && hasAnalysisInput);
   const analyzeDisabledReason = !activeProject
@@ -726,13 +763,15 @@ export default function WorkspacePage() {
     // Priority 1: corrected_code (full replacement)
     if (diagnosis.corrected_code?.trim()) {
       suggestedCode = diagnosis.corrected_code.trim();
-      originalCode = diagnosis.problem_observed || "";
+      // Use the actual firmware code that was analyzed, not problem_observed text
+      originalCode = firmwareCodeAnalyzed;
       isFullFileReplacement = true;
     }
     // Priority 2: proposed_fix (may be snippet or description)
     else if (diagnosis.proposed_fix?.trim()) {
       suggestedCode = diagnosis.proposed_fix.trim();
-      originalCode = diagnosis.problem_observed || "";
+      // Use the actual firmware code that was analyzed, not problem_observed text
+      originalCode = firmwareCodeAnalyzed;
       isFullFileReplacement = false;
     }
     // Priority 3: First compiler message with suggested_fix
@@ -742,7 +781,8 @@ export default function WorkspacePage() {
       );
       if (messageWithFix) {
         suggestedCode = messageWithFix.suggested_fix!.trim();
-        originalCode = diagnosis.problem_observed || "";
+        // Use the actual firmware code that was analyzed, not problem_observed text
+        originalCode = firmwareCodeAnalyzed;
         isFullFileReplacement = false;
       }
     }
@@ -756,7 +796,7 @@ export default function WorkspacePage() {
       };
     }
     return null;
-  }, [diagnosis, diffSourceFileNameForData]);
+  }, [diagnosis, diffSourceFileNameForData, firmwareCodeAnalyzed]);
 
   // Derived state for diff preview
   const showSidePanel = Boolean(activeProject && isWideLayout);
@@ -977,7 +1017,9 @@ export default function WorkspacePage() {
                   onRedoFix={handleRedoFix}
                   canUndo={firmwareHistory?.canUndo ?? false}
                   canRedo={firmwareHistory?.canRedo ?? false}
-                  suggestedCodeHash={computeSimpleHash(diffData.suggestedCode)}
+                  // Hash of the firmware code that was analyzed - used for stale detection
+                  // If user has modified the code since AI suggested the fix, isStale will be true
+                  suggestedCodeHash={computeSimpleHash(firmwareCodeAnalyzed)}
                   onExportPatch={handleExportPatch}
                   onApplyHandlerReady={registerApplyFixAction}
                 />
@@ -1003,7 +1045,7 @@ export default function WorkspacePage() {
                           AI Suggested Fix
                         </h3>
                         {!diffData.isFullFileReplacement && (
-                          <span className="text-[9px] font-mono bg-[var(--color-warning-amber)]/20 text-[var(--color-warning-amber)] px-1.5 py-0.5 rounded border border-[var(--color-warning-amber)]/30">
+                          <span className="text-[9px] font-mono bg-warning/20 text-warning px-1.5 py-0.5 rounded border border-warning/30">
                             snippet
                           </span>
                         )}
@@ -1012,7 +1054,7 @@ export default function WorkspacePage() {
                         {firmwareHistory?.canUndo ? (
                           <button
                             onClick={() => handleUndoFix()}
-                            className="flex items-center gap-1.5 text-xs text-[var(--color-amber-500)] hover:underline"
+                            className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground hover:underline"
                           >
                             <RotateCcw className="h-3.5 w-3.5" />
                             <span>Undo</span>
@@ -1031,7 +1073,7 @@ export default function WorkspacePage() {
                             setShowDiffPreview(true);
                             setDiffSourceFileName(activeFileName ?? null);
                           }}
-                          className="text-xs text-[var(--accent-purple)] hover:underline"
+                          className="text-xs text-foreground hover:underline"
                         >
                           View Diff
                         </button>
@@ -1081,6 +1123,10 @@ export default function WorkspacePage() {
                       onCompilerChange={setCompilerOutput}
                       serialLogs={serialLogs}
                       onSerialChange={setSerialLogs}
+                      serialLogSources={serialLogSources}
+                      onSerialLogSourcesChange={setSerialLogSources}
+                      includeSerialLogsInAnalysis={includeSerialLogsInAnalysis}
+                      onIncludeSerialLogsInAnalysisChange={setIncludeSerialLogsInAnalysis}
                       isCollapsed={isDiagnosticsCollapsed}
                       onToggleCollapse={() =>
                         setIsDiagnosticsCollapsed(!isDiagnosticsCollapsed)
@@ -1112,6 +1158,7 @@ export default function WorkspacePage() {
                         error={analysisError}
                         onRetry={handleAnalyze}
                         activeFileName={activeFileName}
+                        originalFirmwareCode={firmwareCodeAnalyzed}
                       />
                     </div>
                   </ResizablePanel>
@@ -1121,6 +1168,13 @@ export default function WorkspacePage() {
           </div>
         )}
       </div>
+
+      {/* Workspace Footer */}
+      <WorkspaceFooter
+        status={isAnalyzing ? "analyzing" : diagnosis ? "ready" : "idle"}
+        selectedBoard={selectedBoard}
+        serialConnection={serialConnectionState}
+      />
 
       {/* Toast Notification */}
       {toast && (

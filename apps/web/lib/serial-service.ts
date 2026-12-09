@@ -34,7 +34,9 @@ declare global {
 
   interface Navigator {
     serial: {
-      requestPort(options?: { filters?: SerialPortFilter[] }): Promise<SerialPort>;
+      requestPort(options?: {
+        filters?: Array<Pick<SerialPortFilter, "usbVendorId" | "usbProductId">>;
+      }): Promise<SerialPort>;
       getPorts(): Promise<SerialPort[]>;
     };
   }
@@ -63,9 +65,6 @@ export interface SerialConnectionConfig {
 export interface SerialPortFilter {
   usbVendorId?: number;
   usbProductId?: number;
-  serialNumber?: string;
-  manufacturer?: string;
-  product?: string;
 }
 
 export interface SerialPortInfo {
@@ -92,7 +91,7 @@ export interface SerialConnectionState {
    ──────────────────────────────────────────────────────────── */
 
 export interface SerialConnectionEvents {
-  onStateChange: (state: SerialConnectionState) => void;
+  onStateChange(callback: (state: SerialConnectionState) => void): () => void;
   onRawData: (data: Uint8Array) => void;
   onError: (error: Error) => void;
 }
@@ -368,9 +367,23 @@ export interface SerialConnection extends SerialConnectionEvents {
   write(data: string | Uint8Array): Promise<void>;
   close(): Promise<void>;
   getState(): SerialConnectionState;
+  onStateChange(callback: (state: SerialConnectionState) => void): () => void;
 }
 
 export class WebSerialConnection implements SerialConnection {
+  private static instance: WebSerialConnection | null = null;
+
+  /**
+   * Get the singleton instance of WebSerialConnection
+   * @returns The singleton instance
+   */
+  static getInstance(): WebSerialConnection {
+    if (!WebSerialConnection.instance) {
+      WebSerialConnection.instance = new WebSerialConnection();
+    }
+    return WebSerialConnection.instance;
+  }
+
   private port: SerialPort | null = null;
   private reader: ReadableStreamDefaultReader<Uint8Array> | null = null;
   private writer: WritableStreamDefaultWriter<Uint8Array> | null = null;
@@ -387,24 +400,26 @@ export class WebSerialConnection implements SerialConnection {
   private readLoopActive: boolean = false;
 
   async connect(config: SerialConnectionConfig, port?: SerialPort): Promise<void> {
+    let portOpened = false;
     try {
       this.updateState({ ...this.state, error: null });
 
-      if (port) {
-        this.port = port;
-      } else {
-        const options: SerialOptions = {
-          baudRate: config.baudRate,
-          dataBits: config.dataBits,
-          parity: config.parity,
-          stopBits: config.stopBits,
-          xOnXOff: config.xOnXOff,
-        };
+      const options: SerialOptions = {
+        baudRate: config.baudRate,
+        dataBits: config.dataBits,
+        parity: config.parity,
+        stopBits: config.stopBits,
+        xOnXOff: config.xOnXOff,
+      };
 
-        const serialPort = await navigator.serial.requestPort();
-        this.port = serialPort;
-        await this.port.open(options);
-      }
+      this.port = port ?? await navigator.serial.requestPort({
+        filters: config.filters?.map(({ usbVendorId, usbProductId }) => ({
+          ...(usbVendorId === undefined ? {} : { usbVendorId }),
+          ...(usbProductId === undefined ? {} : { usbProductId }),
+        })),
+      });
+      await this.port.open(options);
+      portOpened = true;
 
       const portInfo: SerialPortInfo = {
         vendorId: this.port?.getInfo().usbVendorId,
@@ -435,7 +450,36 @@ export class WebSerialConnection implements SerialConnection {
       this.notifyStateChange();
     } catch (error) {
       const err = error as Error;
-      this.state = { ...this.state, error: err.message };
+      this.readLoopActive = false;
+      if (this.reader) {
+        try {
+          await this.reader.cancel();
+        } catch {
+        }
+        this.reader = null;
+      }
+      if (this.writer) {
+        try {
+          await this.writer.close();
+        } catch {
+        }
+        this.writer = null;
+      }
+      if (portOpened && this.port) {
+        try {
+          await this.port.close();
+        } catch (closeError) {
+          console.error("Failed to close serial port after connection error", closeError);
+        }
+      }
+      this.port = null;
+      this.state = {
+        info: null,
+        isListening: false,
+        inputStream: null,
+        outputStream: null,
+        error: err.message,
+      };
       this.notifyStateChange();
       this.notifyError(err);
       throw error;
@@ -447,7 +491,7 @@ export class WebSerialConnection implements SerialConnection {
 
     if (this.reader) {
       try {
-        this.reader.cancel();
+        await this.reader.cancel();
       } catch {
       }
       this.reader = null;
@@ -500,7 +544,20 @@ export class WebSerialConnection implements SerialConnection {
     return this.state;
   }
 
-  onStateChange: (state: SerialConnectionState) => void = () => {};
+  /**
+   * Register a callback for state changes. Returns an unsubscribe function.
+   * @param callback - Function to call when state changes
+   * @returns Unsubscribe function
+   */
+  onStateChange(callback: (state: SerialConnectionState) => void): () => void {
+    this.stateChangeCallbacks.push(callback);
+    return () => {
+      const idx = this.stateChangeCallbacks.indexOf(callback);
+      if (idx > -1) {
+        this.stateChangeCallbacks.splice(idx, 1);
+      }
+    };
+  }
 
   onRawData: (data: Uint8Array) => void = () => {};
 
@@ -517,6 +574,14 @@ export class WebSerialConnection implements SerialConnection {
 
         if (done) {
           this.readLoopActive = false;
+          this.state = {
+            ...this.state,
+            info: this.state.info
+              ? { ...this.state.info, isOpen: false, state: "disconnected" }
+              : null,
+            isListening: false,
+          };
+          this.notifyStateChange();
           return;
         }
 
@@ -525,7 +590,14 @@ export class WebSerialConnection implements SerialConnection {
       } catch (error) {
         if (this.readLoopActive) {
           const err = error as Error;
-          this.state = { ...this.state, error: err.message };
+          this.state = {
+            ...this.state,
+            info: this.state.info
+              ? { ...this.state.info, isOpen: false, state: "error" }
+              : null,
+            isListening: false,
+            error: err.message,
+          };
           this.notifyStateChange();
           this.notifyError(err);
         }
@@ -536,7 +608,6 @@ export class WebSerialConnection implements SerialConnection {
   }
 
   private notifyStateChange(): void {
-    this.onStateChange(this.state);
     this.stateChangeCallbacks.forEach(cb => cb(this.state));
   }
 
@@ -577,12 +648,16 @@ export interface MockSerialConnection extends SerialConnection {
 }
 
 export class MockSerialConnectionImpl implements MockSerialConnection {
+  private static instance: MockSerialConnectionImpl | null = null;
   private mockStream: MockSerialStream;
   private messageHandlers: ((data: SerialMessage) => void)[] = [];
+  private stateChangeCallbacks: ((state: SerialConnectionState) => void)[] = [];
+  private dataCallbacks: ((data: SerialMessage) => void)[] = [];
+  private errorCallbacks: ((error: Error) => void)[] = [];
   private state: SerialConnectionState;
   private unsubscribeFromStream: (() => void) | null = null;
 
-  constructor(config: MockSerialConfig) {
+  private constructor(config: MockSerialConfig) {
     this.mockStream = new MockSerialStream(config);
     this.state = {
       info: this.mockStream.getPortInfo(),
@@ -591,6 +666,20 @@ export class MockSerialConnectionImpl implements MockSerialConnection {
       outputStream: null,
       error: null,
     };
+  }
+
+  /**
+   * Get the singleton instance of MockSerialConnectionImpl
+   * @returns The singleton instance
+   */
+  static getInstance(config?: MockSerialConfig): MockSerialConnectionImpl {
+    if (!MockSerialConnectionImpl.instance) {
+      if (!config) {
+        throw new Error("MockSerialConnectionImpl requires a config on first instantiation");
+      }
+      MockSerialConnectionImpl.instance = new MockSerialConnectionImpl(config);
+    }
+    return MockSerialConnectionImpl.instance;
   }
 
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -604,7 +693,7 @@ export class MockSerialConnectionImpl implements MockSerialConnection {
     this.unsubscribeFromStream = null;
     if (this.state.isListening) {
       this.state = { ...this.state, isListening: false };
-      this.onStateChange(this.state);
+      this.notifyStateChange();
     }
   }
 
@@ -621,23 +710,43 @@ export class MockSerialConnectionImpl implements MockSerialConnection {
     return this.state;
   }
 
-  onStateChange: (state: SerialConnectionState) => void = () => {};
+  onStateChange(callback: (state: SerialConnectionState) => void): () => void {
+    this.stateChangeCallbacks.push(callback);
+    return () => {
+      const idx = this.stateChangeCallbacks.indexOf(callback);
+      if (idx > -1) {
+        this.stateChangeCallbacks.splice(idx, 1);
+      }
+    };
+  }
 
   onRawData: (data: Uint8Array) => void = () => {};
 
   onError: (error: Error) => void = () => {};
+
+  private notifyStateChange(): void {
+    this.stateChangeCallbacks.forEach(cb => cb(this.state));
+  }
+
+  private notifyData(data: SerialMessage): void {
+    this.messageHandlers.forEach((handler) => handler(data));
+  }
+
+  private notifyError(error: Error): void {
+    this.errorCallbacks.forEach(cb => cb(error));
+  }
 
   start(): void {
     if (!this.state.isListening) {
       if (!this.unsubscribeFromStream) {
         this.unsubscribeFromStream = this.mockStream.onMessage((message) => {
           this.onRawData(message.raw);
-          this.messageHandlers.forEach((handler) => handler(message));
+          this.notifyData(message);
         });
       }
       this.mockStream.start();
       this.state = { ...this.state, isListening: true };
-      this.onStateChange(this.state);
+      this.notifyStateChange();
     }
   }
 
@@ -645,7 +754,7 @@ export class MockSerialConnectionImpl implements MockSerialConnection {
     this.mockStream.stop();
     if (this.state.isListening) {
       this.state = { ...this.state, isListening: false };
-      this.onStateChange(this.state);
+      this.notifyStateChange();
     }
   }
 
@@ -980,9 +1089,11 @@ function classifyLogLine(line: string): SerialLogEvent | null {
    ──────────────────────────────────────────────────────────── */
 
 export const ESP32_PORT_FILTERS: SerialPortFilter[] = [
-  { usbVendorId: 0x303A, product: "USB Serial Port" },
-  { usbVendorId: 0x2341, product: "Arduino*" },
-  { usbVendorId: 0x1A86, product: "USB Serial" },
+  { usbVendorId: 0x10C4 },
+  { usbVendorId: 0x303A },
+  { usbVendorId: 0x2341 },
+  { usbVendorId: 0x1A86 },
+  { usbVendorId: 0x0403 },
 ];
 
 export const DEFAULT_CONFIGS = {

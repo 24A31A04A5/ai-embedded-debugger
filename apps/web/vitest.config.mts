@@ -14,7 +14,11 @@ export default defineConfig({
     setupFiles: ["./tests/setup.ts"],
     include: [
       "components/**/*.test.tsx",
+      "components/ai/**/*.test.tsx",
+      "components/workspace/**/*.test.tsx",
       "lib/api-client.test.tsx",
+      "lib/serial-service.connection.test.ts",
     ],
+    testTimeout: 10000,
   },
 });

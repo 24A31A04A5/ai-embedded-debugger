@@ -159,7 +159,7 @@ export function CodeWorkspace({
                   size="sm"
                   className={`h-6 px-2 text-[11px] gap-1 rounded-md transition-all duration-150 active:scale-95 ${
                     copied
-                      ? "text-[var(--color-emerald)] bg-[var(--color-emerald)]/10"
+                      ? "text-success bg-success/10"
                       : "text-muted-foreground hover:text-foreground hover:bg-white/5"
                   }`}
                   onClick={handleCopy}
@@ -192,8 +192,8 @@ export function CodeWorkspace({
                   size="sm"
                   className={`h-6 px-2 text-[11px] gap-1 rounded-md transition-all duration-150 active:scale-95 ${
                     cleared
-                      ? "text-[var(--color-warning-amber)] bg-[var(--color-warning-amber)]/10"
-                      : "text-muted-foreground hover:text-[var(--color-error-red)] hover:bg-white/5"
+                      ? "text-warning bg-warning/10"
+                      : "text-muted-foreground hover:text-foreground hover:bg-white/5"
                   }`}
                   onClick={handleClear}
                   aria-label="Clear code editor"

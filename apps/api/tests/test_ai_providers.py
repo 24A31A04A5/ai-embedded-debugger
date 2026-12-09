@@ -168,7 +168,7 @@ def test_provider_rejection_diagnostic_is_logged_without_secrets_or_source(
     assert api_key not in caplog.text
 
 
-@pytest.mark.parametrize("status_code", [429, 502, 503, 504])
+@pytest.mark.parametrize("status_code", [429, 500, 502, 503, 504])
 def test_transient_primary_status_falls_back_to_gemini(status_code: int) -> None:
     settings = _settings()
     result = _diagnosis()

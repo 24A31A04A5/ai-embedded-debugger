@@ -5,6 +5,8 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Copy,
+  FileDown,
   FileTerminal,
   RotateCcw,
   Terminal,
@@ -19,7 +21,10 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { CodeEditor } from "@/components/CodeEditor";
-import { SerialMonitor } from "@/components/serial/SerialMonitor";
+import {
+  SerialMonitor,
+  type SerialLogSource,
+} from "@/components/serial/SerialMonitor";
 import { parseBacktrace } from "@/lib/serial-service";
 
 interface DiagnosticTabsProps {
@@ -27,6 +32,10 @@ interface DiagnosticTabsProps {
   onCompilerChange: (v: string) => void;
   serialLogs: string;
   onSerialChange: (v: string) => void;
+  serialLogSources?: SerialLogSource[];
+  onSerialLogSourcesChange?: (sources: SerialLogSource[]) => void;
+  includeSerialLogsInAnalysis?: boolean;
+  onIncludeSerialLogsInAnalysisChange?: (include: boolean) => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
   activeTab?: DiagnosticTab;
@@ -41,6 +50,10 @@ export function DiagnosticTabs({
   onCompilerChange,
   serialLogs,
   onSerialChange,
+  serialLogSources = [],
+  onSerialLogSourcesChange,
+  includeSerialLogsInAnalysis = false,
+  onIncludeSerialLogsInAnalysisChange,
   isCollapsed,
   onToggleCollapse,
   activeTab: controlledActiveTab,
@@ -51,19 +64,65 @@ export function DiagnosticTabs({
     useState<DiagnosticTab>("compiler");
   const activeTab = controlledActiveTab ?? uncontrolledActiveTab;
   const [cleared, setCleared] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
 
   const compilerLines = compilerOutput ? compilerOutput.split("\n").length : 0;
   const serialLines = serialLogs ? serialLogs.split("\n").length : 0;
   const backtrace = useMemo(() => parseBacktrace(serialLogs), [serialLogs]);
+  const sourceLabels = serialLogSources.length
+    ? serialLogSources.map((source) => {
+        if (source === "simulator") return "Simulator";
+        if (source === "physical") return "Physical Web Serial";
+        return "Imported / unknown";
+      })
+    : serialLogs
+      ? ["Origin not recorded"]
+      : [];
 
   const handleClearCurrent = () => {
     if (activeTab === "compiler") {
       onCompilerChange("");
-    } else if (activeTab === "serial") {
+    } else {
       onSerialChange("");
+      onSerialLogSourcesChange?.([]);
     }
     setCleared(true);
     setTimeout(() => setCleared(false), 1500);
+  };
+
+  const handleSerialEditorChange = (value: string) => {
+    onSerialChange(value);
+    onSerialLogSourcesChange?.(value ? ["imported"] : []);
+  };
+
+  const handleSerialMonitorChange = (value: string) => {
+    onSerialChange(value);
+    if (!value) onSerialLogSourcesChange?.([]);
+  };
+
+  const handleCopySerialLogs = async () => {
+    try {
+      await navigator.clipboard.writeText(serialLogs);
+      setCopied(true);
+      setCopyError(null);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch (error) {
+      console.error("Failed to copy serial logs", error);
+      setCopyError("Could not copy serial logs.");
+    }
+  };
+
+  const handleSaveSerialLogs = () => {
+    const blob = new Blob([serialLogs], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `serial-logs-${new Date().toISOString().split("T")[0]}.txt`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
   };
 
   const handleTabChange = (value: string) => {
@@ -75,14 +134,14 @@ export function DiagnosticTabs({
   const hasCurrentContent =
     activeTab === "compiler"
       ? Boolean(compilerOutput)
-      : activeTab === "serial" && Boolean(serialLogs);
+      : Boolean(serialLogs);
 
   return (
-    <div id="workspace-diagnostics" className={`flex flex-col bg-background border-t border-border/60 overflow-hidden transition-all duration-200 ${className}`}>
+    <div id="workspace-diagnostics" className={`flex min-h-0 flex-col bg-background border-t border-border/60 overflow-hidden transition-all duration-200 ${className}`}>
       <Tabs
         value={activeTab}
         onValueChange={handleTabChange}
-        className="flex flex-1 flex-col h-full overflow-hidden"
+        className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
       >
         {/* Diagnostic Bar Header */}
         <div className="flex items-center justify-between px-3 py-1.5 bg-muted/40 border-b border-border/50 shrink-0">
@@ -91,9 +150,9 @@ export function DiagnosticTabs({
               <TabsTrigger
                 value="compiler"
                 aria-label="Compiler output"
-                className="h-6 px-2.5 text-xs gap-1.5 data-[state=active]:bg-[var(--accent-purple)]/15 data-[state=active]:text-foreground data-[state=active]:border-[var(--accent-purple)]/30 font-medium transition-all duration-150"
+                className="h-6 px-2.5 text-xs gap-1.5 data-[state=active]:bg-accent/15 data-[state=active]:text-foreground data-[state=active]:border-accent/30 font-medium transition-all duration-150"
               >
-                <FileTerminal className="h-3 w-3 text-[var(--color-warning-amber)]" />
+                <FileTerminal className="h-3 w-3 text-warning" />
                 <span className="hidden sm:inline">Compiler Output</span>
                 {compilerLines > 0 && (
                   <span className="ml-1 rounded bg-accent/60 px-1 text-[9px] font-mono text-muted-foreground">
@@ -105,9 +164,9 @@ export function DiagnosticTabs({
               <TabsTrigger
                 value="serial"
                 aria-label="Serial and UART logs"
-                className="h-6 px-2.5 text-xs gap-1.5 data-[state=active]:bg-[var(--accent-purple)]/15 data-[state=active]:text-foreground data-[state=active]:border-[var(--accent-purple)]/30 font-medium transition-all duration-150"
+                className="h-6 px-2.5 text-xs gap-1.5 data-[state=active]:bg-accent/15 data-[state=active]:text-foreground data-[state=active]:border-accent/30 font-medium transition-all duration-150"
               >
-                <Terminal className="h-3 w-3 text-[var(--accent-indigo)]" />
+                <Terminal className="h-3 w-3 text-foreground" />
                 <span className="hidden sm:inline">Serial / UART Logs</span>
                 {serialLines > 0 && (
                   <span className="ml-1 rounded bg-accent/60 px-1 text-[9px] font-mono text-muted-foreground">
@@ -119,16 +178,76 @@ export function DiagnosticTabs({
               <TabsTrigger
                 value="monitor"
                 aria-label="Live serial monitor"
-                className="h-6 px-2.5 text-xs gap-1.5 data-[state=active]:bg-[var(--accent-purple)]/15 data-[state=active]:text-foreground data-[state=active]:border-[var(--accent-purple)]/30 font-medium transition-all duration-150"
+                className="h-6 px-2.5 text-xs gap-1.5 data-[state=active]:bg-accent/15 data-[state=active]:text-foreground data-[state=active]:border-accent/30 font-medium transition-all duration-150"
               >
-                <Wifi className="h-3 w-3 text-[var(--color-emerald)]" />
+                <Wifi className="h-3 w-3 text-foreground" />
                 <span className="hidden sm:inline">Live Serial Monitor</span>
               </TabsTrigger>
             </TabsList>
+            {sourceLabels.length > 0 && (
+              <span
+                aria-label="Serial log sources"
+                className="max-w-24 truncate text-[10px] text-muted-foreground sm:max-w-56"
+              >
+                Sources: {sourceLabels.join(", ")}
+              </span>
+            )}
           </div>
 
           {/* Actions & Collapse/Expand Toggle */}
           <div className="flex items-center gap-1.5">
+            {activeTab === "serial" && serialLogs && (
+              <>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={copied ? "Serial logs copied" : "Copy serial logs"}
+                      className="h-6 px-2 text-[11px]"
+                      onClick={handleCopySerialLogs}
+                    >
+                      <Copy className="h-3 w-3" />
+                      <span className="hidden sm:inline">{copied ? "Copied" : "Copy"}</span>
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">Copy captured serial logs</TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label="Save serial logs"
+                      className="h-6 px-2 text-[11px]"
+                      onClick={handleSaveSerialLogs}
+                    >
+                      <FileDown className="h-3 w-3" />
+                      <span className="hidden sm:inline">Save</span>
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">Export captured serial logs</TooltipContent>
+                </Tooltip>
+              </>
+            )}
+            {serialLogs && (
+              <label className="flex items-center gap-1 whitespace-nowrap text-[10px] text-muted-foreground">
+                <input
+                  type="checkbox"
+                  aria-label="Include serial logs in AI analysis"
+                  checked={includeSerialLogsInAnalysis}
+                  onChange={(event) =>
+                    onIncludeSerialLogsInAnalysisChange?.(event.target.checked)
+                  }
+                />
+                <span className="hidden sm:inline">Use logs in Analyze</span>
+              </label>
+            )}
+            {copyError && (
+              <span role="alert" className="text-[10px] text-destructive">
+                {copyError}
+              </span>
+            )}
             {!isCollapsed && hasCurrentContent && (
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -137,8 +256,8 @@ export function DiagnosticTabs({
                     size="sm"
                     className={`h-6 px-2 text-[11px] gap-1 rounded transition-all duration-150 active:scale-95 ${
                       cleared
-                        ? "text-[var(--color-warning-amber)] bg-[var(--color-warning-amber)]/10"
-                        : "text-muted-foreground hover:text-[var(--color-error-red)] hover:bg-accent/60"
+                        ? "text-success bg-success/20"
+                        : "text-muted-foreground hover:text-destructive hover:bg-accent/60"
                     }`}
                     onClick={handleClearCurrent}
                     aria-label="Clear active log panel"
@@ -186,9 +305,8 @@ export function DiagnosticTabs({
         </div>
 
         {/* Tab Contents (only when expanded) */}
-        {!isCollapsed && (
-          <div className="flex flex-1 overflow-hidden relative bg-background">
-            <TabsContent value="compiler" className="flex-1 h-full m-0 data-[state=inactive]:hidden overflow-hidden">
+        <div className={`relative flex min-h-0 flex-1 overflow-hidden bg-background ${isCollapsed ? "hidden" : ""}`}>
+            <TabsContent value="compiler" className="m-0 h-full min-h-0 flex-1 overflow-hidden data-[state=inactive]:hidden">
               <CodeEditor
                 value={compilerOutput}
                 onChange={onCompilerChange}
@@ -197,12 +315,12 @@ export function DiagnosticTabs({
               />
             </TabsContent>
 
-            <TabsContent value="serial" className="flex-1 h-full m-0 data-[state=inactive]:hidden overflow-hidden">
+            <TabsContent value="serial" className="m-0 h-full min-h-0 flex-1 overflow-hidden data-[state=inactive]:hidden">
               <div className="flex h-full min-h-0 flex-col md:flex-row">
                 <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
                   <CodeEditor
                     value={serialLogs}
-                    onChange={onSerialChange}
+                    onChange={handleSerialEditorChange}
                     language="bash"
                     placeholder="Paste Serial Monitor traces, UART console logs, panic dumps, or FreeRTOS assertion logs here…"
                   />
@@ -237,17 +355,20 @@ export function DiagnosticTabs({
               </div>
             </TabsContent>
 
-            <TabsContent value="monitor" className="flex-1 h-full m-0 data-[state=inactive]:hidden overflow-hidden">
+            <TabsContent value="monitor" forceMount className="m-0 h-full min-h-0 flex-1 overflow-hidden data-[state=inactive]:hidden">
               <SerialMonitor
-                onChange={onSerialChange}
-                isMockMode={true}
+                value={serialLogs}
+                onChange={handleSerialMonitorChange}
+                onDataSource={(source) => {
+                  if (serialLogSources.includes(source)) return;
+                  onSerialLogSourcesChange?.([...serialLogSources, source]);
+                }}
                 deviceType="esp32"
                 crashScenario="none"
                 className="h-full"
               />
             </TabsContent>
-          </div>
-        )}
+        </div>
       </Tabs>
     </div>
   );

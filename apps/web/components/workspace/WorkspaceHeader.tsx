@@ -198,7 +198,7 @@ export function WorkspaceHeader({
                 >
                   <span className="truncate">{p.name}</span>
                   {p.id === activeProject?.id && (
-                    <div className="h-1.5 w-1.5 rounded-full bg-[var(--accent-purple)] shadow-[0_0_6px_var(--accent-purple)] shrink-0" />
+                    <div className="h-1.5 w-1.5 rounded-full bg-accent shadow-[0_0_6px_var(--accent)] shrink-0" />
                   )}
                 </DropdownMenuItem>
               ))}
@@ -301,7 +301,7 @@ export function WorkspaceHeader({
             <Button
               variant="ghost"
               size="icon"
-              className="h-8 w-8 rounded-md text-muted-foreground hover:text-[var(--accent-purple)] hover:bg-[var(--accent-purple)]/10 transition-all duration-150 active:scale-95"
+              className="h-8 w-8 rounded-md text-muted-foreground hover:text-accent hover:bg-accent/10 transition-all duration-150 active:scale-95"
               aria-label="Upload source file"
               disabled={isUploading}
               onClick={() => {
@@ -310,7 +310,7 @@ export function WorkspaceHeader({
               }}
             >
               {isUploading ? (
-                <Loader2 className="h-4 w-4 animate-spin text-[var(--accent-purple)]" />
+                <Loader2 className="h-4 w-4 animate-spin text-accent" />
               ) : (
                 <Upload className="h-4 w-4" />
               )}
@@ -370,7 +370,7 @@ export function WorkspaceHeader({
                   </span>
                 </div>
                 {board.value === selectedBoard && (
-                  <div className="h-1.5 w-1.5 rounded-full bg-[var(--accent-purple)] shadow-[0_0_6px_var(--accent-purple)] shrink-0" />
+                  <div className="h-1.5 w-1.5 rounded-full bg-accent shadow-[0_0_6px_var(--accent)] shrink-0" />
                 )}
               </DropdownMenuItem>
             ))}

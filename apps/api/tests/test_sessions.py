@@ -142,7 +142,7 @@ def test_failed_ai_fallback_does_not_create_session(
             )
 
         assert response.status_code == 500
-        assert "primary AI provider and its configured fallback" in response.json()["detail"]
+        assert "primary AI provider and its configured fallback" in response.json()["detail"]["message"]
         mock_db.add.assert_not_called()
         mock_db.commit.assert_not_called()
     finally:

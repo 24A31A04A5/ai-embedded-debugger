@@ -195,12 +195,15 @@ export function CodeDiffPreview({
   useEffect(() => {
     if (isStale) {
       setShowStaleWarning(true);
+    } else {
+      // Close warning if stale condition clears (e.g., user reverted to analyzed code)
+      setShowStaleWarning(false);
     }
   }, [isStale]);
 
   // Handle Apply Fix click
   const handleApplyFix = useCallback(() => {
-    if (!onApplyFix || !suggestedCode) return;
+    if (!onApplyFix || suggestedCode === undefined) return;
 
     // Block if content is stale - this is a critical issue
     if (isStale) {
@@ -235,9 +238,10 @@ export function CodeDiffPreview({
   const handleConfirmApply = useCallback(() => {
     if (!onApplyFix || !suggestedCode) return;
 
-    // Block stale content - cannot apply fix to changed code
+    // Re-check stale status at click time to prevent race condition
     if (isStale) {
       setValidationOpen(false);
+      setShowStaleWarning(true);  // Show stale warning instead
       return;
     }
 
@@ -248,9 +252,14 @@ export function CodeDiffPreview({
   // Handle confirm stale content (force apply despite change)
   const handleConfirmStaleApply = useCallback(() => {
     if (!onApplyFix || !suggestedCode) return;
+    // Re-check stale status at click time to prevent race condition
+    if (!isStale) {
+      setShowStaleWarning(false);
+      return;
+    }
     onApplyFix(suggestedCode);
     setShowStaleWarning(false);
-  }, [onApplyFix, suggestedCode]);
+  }, [onApplyFix, suggestedCode, isStale]);
 
   // Handle export patch
   const handleExportPatch = useCallback(() => {
@@ -277,7 +286,7 @@ export function CodeDiffPreview({
   if (error) {
     return (
       <div className="flex-1 flex items-center justify-center p-6 text-center bg-background">
-        <div className="text-red-400 mb-2">⚠️</div>
+        <div className="text-destructive mb-2">⚠️</div>
         <p className="text-sm text-foreground/90">Error loading diff preview: {error}</p>
       </div>
     );
@@ -349,27 +358,25 @@ export function CodeDiffPreview({
 
   // Safety validation dialog
   const SafetyValidationDialog = () => {
-    if (!validationResult) return null;
+    if (!validationResult || !validationOpen) return null;
 
     const hasBlocking = validationResult.blockingIssues.length > 0;
     const hasWarnings = validationResult.warnings.length > 0;
     const isSafe = validationResult.isSafe;
 
-    if (!validationOpen && isSafe) return null;
-
     return (
       <div className="absolute inset-0 bg-black/50 flex items-center justify-center z-10 rounded-xl p-4">
         <div className="bg-card rounded-xl border border-border/60 p-4 w-full max-w-sm">
           <div className="flex items-start gap-3">
-            <FileWarning className="h-5 w-5 text-[var(--color-warning-amber)] shrink-0 mt-0.5" />
+            <FileWarning className="h-5 w-5 text-warning shrink-0 mt-0.5" />
             <div className="flex-1 space-y-2">
               <h4 className="text-sm font-semibold text-foreground">
                 Safety Check
               </h4>
               {hasBlocking && (
-                <div className="bg-red-50 border border-red-200 dark:bg-red-950/30 dark:border-red-800 rounded-lg p-2.5">
-                  <p className="text-xs text-red-700 dark:text-red-300 font-medium">Blocking Issues:</p>
-                  <ul className="text-xs text-red-600 dark:text-red-400 ml-2 list-disc list-inside">
+                <div className="bg-destructive/10 border border-destructive/30 rounded-lg p-2.5">
+                  <p className="text-xs text-destructive font-medium">Blocking Issues:</p>
+                  <ul className="text-xs text-foreground/80 ml-2 list-disc list-inside">
                     {validationResult.blockingIssues.map((issue, i) => (
                       <li key={i}>{issue}</li>
                     ))}
@@ -377,9 +384,9 @@ export function CodeDiffPreview({
                 </div>
               )}
               {hasWarnings && (
-                <div className="bg-amber-50 border border-amber-200 dark:bg-amber-950/30 dark:border-amber-800 rounded-lg p-2.5">
-                  <p className="text-xs text-amber-700 dark:text-amber-300 font-medium">Warnings:</p>
-                  <ul className="text-xs text-amber-600 dark:text-amber-400 ml-2 list-disc list-inside">
+                <div className="bg-warning/10 border border-warning/30 dark:bg-warning/5 dark:border-warning/60 rounded-lg p-2.5">
+                  <p className="text-xs text-warning font-medium">Warnings:</p>
+                  <ul className="text-xs text-foreground/80 ml-2 list-disc list-inside">
                     {validationResult.warnings.map((warning, i) => (
                       <li key={i}>{warning}</li>
                     ))}
@@ -431,7 +438,7 @@ export function CodeDiffPreview({
       <div className="absolute inset-0 bg-black/50 flex items-center justify-center z-10 rounded-xl p-4">
         <div className="bg-card rounded-xl border border-border/60 p-4 w-full max-w-sm">
           <div className="flex items-start gap-3">
-            <AlertTriangle className="h-5 w-5 text-[var(--color-warning-amber)] shrink-0 mt-0.5" />
+            <AlertTriangle className="h-5 w-5 text-warning shrink-0 mt-0.5" />
             <div className="flex-1 space-y-2">
               <h4 className="text-sm font-semibold text-foreground">
                 Code Has Changed
@@ -505,7 +512,7 @@ export function CodeDiffPreview({
             <div className="px-3 py-2 bg-muted/40 text-[10px] font-medium uppercase tracking-wider text-muted-foreground flex items-center justify-between">
               <span>AI Suggested</span>
               {!isFullFileReplacement && (
-                <span className="text-[9px] font-mono bg-[var(--color-warning-amber)]/20 text-[var(--color-warning-amber)] px-1.5 py-0.5 rounded border border-[var(--color-warning-amber)]/30">
+                <span className="text-[9px] font-mono bg-warning/20 text-warning px-1.5 py-0.5 rounded border border-warning/30">
                   snippet
                 </span>
               )}
@@ -583,9 +590,9 @@ export function CodeDiffPreview({
                 </div>
                 {/* Fix applied state */}
                 {fixApplied && (
-                  <div className="flex items-center justify-center gap-2 p-2 bg-emerald-500/10 border border-emerald-500/30 rounded-lg">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-                    <span className="text-xs text-emerald-400 font-medium">Fix Applied</span>
+                  <div className="flex items-center justify-center gap-2 p-2 bg-success/10 border border-success/30 rounded-lg">
+                    <CheckCircle2 className="h-3.5 w-3.5 text-success" />
+                    <span className="text-xs text-success font-medium">Fix Applied</span>
                   </div>
                 )}
               </div>
@@ -639,7 +646,7 @@ export function CodeDiffPreview({
           <div className="px-3 py-2 border-b border-border/60 bg-muted/40 text-[10px] font-medium uppercase tracking-wider flex items-center justify-between">
             <span>AI Suggested Fix</span>
             {!isFullFileReplacement && (
-              <span className="text-[9px] font-mono bg-[var(--color-warning-amber)]/20 text-[var(--color-warning-amber)] px-1.5 py-0.5 rounded border border-[var(--color-warning-amber)]/30">
+              <span className="text-[9px] font-mono bg-warning/20 text-warning px-1.5 py-0.5 rounded border border-warning/30">
                 snippet
               </span>
             )}
@@ -661,16 +668,16 @@ export function CodeDiffPreview({
             <div className="p-3 border-t border-border/60 bg-muted/30 space-y-2">
               {/* Action buttons row */}
               <div className="flex items-center gap-2 flex-wrap">
-                {onApplyFix && !fixApplied && (
+                {onApplyFix && (
                   <Button
-                    variant="default"
+                    variant={fixApplied ? "success" : "default"}
                     size="sm"
-                    className={`flex-1 sm:flex-none text-xs gap-1.5 ${fixApplied ? "bg-emerald-600 hover:bg-emerald-700 text-white" : ""}`}
+                    className="flex-1 sm:flex-none text-xs gap-1.5"
                     onClick={handleApplyFix}
                     disabled={fixApplied}
                   >
                     <Wrench className="h-3.5 w-3.5" />
-                    <span>Apply Fix</span>
+                    <span>{fixApplied ? "Fix Applied" : "Apply Fix"}</span>
                   </Button>
                 )}
                 {fixApplied && onUndoFix && (
@@ -721,9 +728,9 @@ export function CodeDiffPreview({
               </div>
               {/* Fix applied state */}
               {fixApplied && (
-                <div className="flex items-center justify-center gap-2 p-2 bg-emerald-500/10 border border-emerald-500/30 rounded-lg">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-                  <span className="text-xs text-emerald-400 font-medium">Fix Applied</span>
+                <div className="flex items-center justify-center gap-2 p-2 bg-success/10 border border-success/30 rounded-lg">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-success" />
+                  <span className="text-xs text-success font-medium">Fix Applied</span>
                 </div>
               )}
             </div>

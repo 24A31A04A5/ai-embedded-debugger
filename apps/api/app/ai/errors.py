@@ -109,6 +109,8 @@ def classify_provider_exception(provider: str, error: Exception) -> AIProviderEr
             status_code=status_code,
             retryable=True,
         )
+    if status_code == 500:
+        return AIProviderError(provider, "upstream_error", status_code=status_code, retryable=True)
     if status_code in (400, 422):
         return AIProviderError(provider, "invalid_request", status_code=status_code)
 
@@ -164,6 +166,12 @@ def get_ai_error_detail(error: Exception) -> AIErrorDetail:
             return {
                 "code": "AI_PROVIDER_UNAVAILABLE",
                 "message": "The AI provider is temporarily unavailable. Please retry.",
+                "retryable": True,
+            }
+        if error.category == "upstream_error":
+            return {
+                "code": "AI_PROVIDER_ERROR",
+                "message": "The AI provider returned an internal error. Please retry.",
                 "retryable": True,
             }
         if error.category == "invalid_request":

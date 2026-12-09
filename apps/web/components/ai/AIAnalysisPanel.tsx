@@ -51,6 +51,8 @@ interface AIAnalysisPanelProps {
   error?: string | null;
   onRetry?: () => void;
   activeFileName?: string | null;
+  // The firmware code that was analyzed (for stale detection in diff preview)
+  originalFirmwareCode?: string;
   // Streaming support (Phase 11.1)
   streamingClient?: StreamingDebugClient | null;
   onStreamingComplete?: (diagnosis: DiagnosisResult) => void;
@@ -75,7 +77,7 @@ function CollapsibleSection({
       <button
         type="button"
         onClick={() => setIsOpen((o) => !o)}
-        className="flex w-full items-center justify-between gap-2 rounded-lg px-1 py-0.5 text-left transition-colors duration-150 hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/40"
+        className="flex w-full items-center justify-between gap-2 rounded-lg px-1 py-0.5 text-left transition-colors duration-150 hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
         aria-expanded={isOpen}
       >
         <span className="text-[11px] font-medium text-muted-foreground/80">
@@ -112,6 +114,7 @@ export function AIAnalysisPanel({
   error,
   onRetry,
   activeFileName,
+  originalFirmwareCode,
   streamingClient,
   onStreamingComplete,
 }: AIAnalysisPanelProps) {
@@ -126,6 +129,7 @@ export function AIAnalysisPanel({
   const diffPreviewState: UseDiffPreviewStateReturn = useDiffPreviewState({
     diagnosis: activeDiagnosis,
     activeFileName: activeFileName ?? undefined,
+    originalFirmwareCode: originalFirmwareCode ?? "",
   });
   const { hasSuggestion, diffPreviewProps } = diffPreviewState;
 
@@ -333,7 +337,7 @@ export function AIAnalysisPanel({
         {/* Error state */}
         {!effectiveIsAnalyzing && effectiveError && (
           <div className="flex h-full flex-col items-center justify-center gap-4 px-6 py-12 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-[var(--color-error-red)]/30 bg-[var(--color-error-red)]/10 text-[var(--color-error-red)] shadow-sm">
+            <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-destructive/30 bg-destructive/10 text-destructive shadow-sm">
               <AlertCircle className="h-6 w-6" />
             </div>
             <div className="max-w-sm space-y-1.5">
@@ -348,7 +352,7 @@ export function AIAnalysisPanel({
               <Button
                 variant="outline"
                 size="sm"
-                className="mt-2 text-xs gap-1.5 border-border/60 hover:border-[var(--accent-purple)]/50 transition-all duration-150 active:scale-95"
+                className="mt-2 text-xs gap-1.5 border-border/60 hover:border-accent/50 transition-all duration-150 active:scale-95"
                 onClick={onRetry}
               >
                 <RotateCcw className="h-3.5 w-3.5" />
@@ -423,11 +427,11 @@ export function AIAnalysisPanel({
             {/* 1. Problem Observed */}
             <section className="space-y-2">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                <Bug className="h-3.5 w-3.5 text-[var(--color-error-red)]" />
+                <Bug className="h-3.5 w-3.5 text-destructive" />
                 <span>Problem Observed</span>
               </div>
-              <Alert variant="ai" className="border-[var(--accent-purple)]/30 bg-[var(--accent-purple)]/5">
-                <AlertCircle className="h-4 w-4 text-[var(--accent-purple)]" />
+              <Alert variant="ai" className="border-accent/30 bg-accent/5">
+                <AlertCircle className="h-4 w-4 text-accent" />
                 <AlertTitle className="text-xs font-semibold text-foreground">
                   Diagnostic Symptom Identified
                 </AlertTitle>
@@ -443,7 +447,7 @@ export function AIAnalysisPanel({
             <section className="space-y-2.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                  <Lightbulb className="h-3.5 w-3.5 text-[var(--accent-purple)]" />
+                  <Lightbulb className="h-3.5 w-3.5 text-foreground" />
                   <span>Likely Causes &amp; Plausibility</span>
                 </div>
                 <span className="text-[11px] text-muted-foreground">
@@ -462,7 +466,7 @@ export function AIAnalysisPanel({
             {/* 3. Proposed Fix & Recommended Steps */}
             <section className="space-y-4">
               <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                <Wrench className="h-3.5 w-3.5 text-[var(--color-emerald)]" />
+                <Wrench className="h-3.5 w-3.5 text-foreground" />
                 <span>Proposed Rectification &amp; Code Diff</span>
               </div>
               <ProposedFix
@@ -487,7 +491,7 @@ export function AIAnalysisPanel({
               <>
                 <section className="space-y-2.5">
                   <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    <Code2 className="h-3.5 w-3.5 text-[var(--accent-purple)]" />
+                    <Code2 className="h-3.5 w-3.5 text-foreground" />
                     <span>Detected C/C++ Code Issues</span>
                   </div>
                   <CollapsibleSection
@@ -533,8 +537,8 @@ export function AIAnalysisPanel({
                           </div>
                         )}
                         {issue.suggestion && (
-                          <p className="text-[11px] text-[var(--color-emerald)] leading-relaxed flex items-start gap-1">
-                            <span className="font-semibold shrink-0">Fix:</span>
+                          <p className="text-[11px] text-foreground/80 leading-relaxed flex items-start gap-1">
+                            <span className="font-semibold shrink-0 text-foreground">Fix:</span>
                             <span>{issue.suggestion}</span>
                           </p>
                         )}
@@ -551,7 +555,7 @@ export function AIAnalysisPanel({
               <>
                 <section className="space-y-2.5">
                   <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    <FileTerminal className="h-3.5 w-3.5 text-[var(--color-warning-amber)]" />
+                    <FileTerminal className="h-3.5 w-3.5 text-muted-foreground" />
                     <span>Compiler Diagnostics Disassembly</span>
                   </div>
                   <CollapsibleSection
@@ -585,8 +589,8 @@ export function AIAnalysisPanel({
                           {msg.message}
                         </p>
                         {msg.suggested_fix && (
-                          <p className="text-[11px] text-[var(--color-emerald)] leading-relaxed flex items-start gap-1">
-                            <span className="font-semibold shrink-0">Suggestion:</span>
+                          <p className="text-[11px] text-foreground/80 leading-relaxed flex items-start gap-1">
+                            <span className="font-semibold shrink-0 text-foreground">Suggestion:</span>
                             <span>{msg.suggested_fix}</span>
                           </p>
                         )}
@@ -603,7 +607,7 @@ export function AIAnalysisPanel({
               <>
                 <section className="space-y-2.5">
                   <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                    <Terminal className="h-3.5 w-3.5 text-[var(--accent-indigo)]" />
+                    <Terminal className="h-3.5 w-3.5 text-foreground" />
                     <span>Runtime Fault &amp; Serial Events</span>
                   </div>
                   <CollapsibleSection
@@ -631,7 +635,7 @@ export function AIAnalysisPanel({
                               {evt.event_type.replace(/_/g, " ")}
                             </Badge>
                             {evt.is_repeated && (
-                              <span className="text-[10px] text-[var(--color-warning-amber)] font-mono">
+                              <span className="text-[10px] text-warning font-mono">
                                 (Repeated{evt.repeat_count ? ` ${evt.repeat_count}x` : ""})
                               </span>
                             )}
@@ -651,8 +655,8 @@ export function AIAnalysisPanel({
                           </div>
                         )}
                         {evt.suggested_action && (
-                          <p className="text-[11px] text-[var(--color-emerald)] leading-relaxed flex items-start gap-1">
-                            <span className="font-semibold shrink-0">Action:</span>
+                          <p className="text-[11px] text-foreground/80 leading-relaxed flex items-start gap-1">
+                            <span className="font-semibold shrink-0 text-foreground">Action:</span>
                             <span>{evt.suggested_action}</span>
                           </p>
                         )}
@@ -682,24 +686,24 @@ export function AIAnalysisPanel({
             {(effectiveDiagnosis.risks_limitations || effectiveDiagnosis.follow_up_required) && (
               <section className="space-y-3">
                 {effectiveDiagnosis.risks_limitations && (
-                  <Alert variant="warning" className="border-[var(--color-warning-amber)]/40 bg-[var(--color-warning-amber)]/10">
-                    <AlertTriangle className="h-4 w-4 text-[var(--color-warning-amber)]" />
-                    <AlertTitle className="text-xs font-semibold text-[var(--color-warning-amber)]">
+                  <Alert variant="warning">
+                    <AlertTriangle className="h-4 w-4" />
+                    <AlertTitle className="text-xs font-semibold">
                       Potential Risks &amp; Side-Effects
                     </AlertTitle>
-                    <AlertDescription className="text-xs sm:text-sm leading-relaxed text-foreground/90 mt-1">
+                    <AlertDescription className="text-xs sm:text-sm leading-relaxed mt-1">
                       {effectiveDiagnosis.risks_limitations}
                     </AlertDescription>
                   </Alert>
                 )}
 
                 {effectiveDiagnosis.follow_up_required && (
-                  <Alert variant="info" className="border-[var(--color-info-blue)]/40 bg-[var(--color-info-blue)]/10">
-                    <InfoIcon className="h-4 w-4 text-[var(--color-info-blue)]" />
-                    <AlertTitle className="text-xs font-semibold text-[var(--color-info-blue)]">
+                  <Alert variant="info">
+                    <InfoIcon className="h-4 w-4" />
+                    <AlertTitle className="text-xs font-semibold">
                       Follow-up Hardware Verification
                     </AlertTitle>
-                    <AlertDescription className="text-xs sm:text-sm leading-relaxed text-foreground/90 mt-1">
+                    <AlertDescription className="text-xs sm:text-sm leading-relaxed mt-1">
                       {effectiveDiagnosis.follow_up_required}
                     </AlertDescription>
                   </Alert>
@@ -757,8 +761,8 @@ export function AIAnalysisPanel({
                         size="sm"
                         className={`h-8 w-8 p-0 rounded-lg transition-all duration-150 active:scale-95 ${
                           feedback?.rating === 1
-                            ? "bg-[var(--color-emerald)]/20 text-[var(--color-emerald)] border border-[var(--color-emerald)]/40 shadow-sm scale-105"
-                            : "text-muted-foreground hover:text-[var(--color-emerald)] hover:bg-[var(--color-emerald)]/10 hover:border hover:border-[var(--color-emerald)]/20"
+                            ? "bg-success/20 text-success border border-success/40 shadow-sm scale-105"
+                            : "text-muted-foreground hover:text-success hover:bg-success/10 hover:border hover:border-success/20"
                         }`}
                         onClick={() => onSubmitFeedback(1)}
                         aria-label="Mark diagnosis as helpful"
@@ -778,8 +782,8 @@ export function AIAnalysisPanel({
                         size="sm"
                         className={`h-8 w-8 p-0 rounded-lg transition-all duration-150 active:scale-95 ${
                           feedback?.rating === 0
-                            ? "bg-[var(--color-error-red)]/20 text-[var(--color-error-red)] border border-[var(--color-error-red)]/40 shadow-sm scale-105"
-                            : "text-muted-foreground hover:text-[var(--color-error-red)] hover:bg-[var(--color-error-red)]/10 hover:border hover:border-[var(--color-error-red)]/20"
+                            ? "bg-destructive/20 text-destructive border border-destructive/40 shadow-sm scale-105"
+                            : "text-muted-foreground hover:text-destructive hover:bg-destructive/10 hover:border hover:border-destructive/20"
                         }`}
                         onClick={() => onSubmitFeedback(0)}
                         aria-label="Mark diagnosis as unhelpful"

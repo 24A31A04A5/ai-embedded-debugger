@@ -103,7 +103,7 @@ def create_debug_session(
         error_detail = get_ai_error_detail(e)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=error_detail["message"],
+            detail=error_detail,
         ) from e
 
     # Auto-generate a title from the user question or firmware code if not explicitly given
@@ -144,7 +144,7 @@ def create_debug_session(
         )
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=get_ai_error_detail(e)["message"],
+            detail=get_ai_error_detail(e),
         ) from e
 
     # Create the session

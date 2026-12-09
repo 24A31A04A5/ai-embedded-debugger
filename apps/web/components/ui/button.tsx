@@ -5,7 +5,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 cursor-pointer active:scale-[0.98] hover:translate-y-[-1px] motion-reduce:hover:translate-y-0",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-xl text-sm font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0 cursor-pointer active:scale-[0.98] hover:translate-y-[-1px] motion-reduce:hover:translate-y-0",
   {
     variants: {
       variant: {
@@ -27,6 +27,8 @@ const buttonVariants = cva(
         glass:
           "glass-panel text-foreground hover:bg-white/5 hover:shadow-md shadow-sm",
         neon: "bg-[var(--accent-purple)] text-primary-foreground shadow-sm hover:shadow-md hover:bg-[var(--accent-purple)]/90",
+        success:
+          "bg-[oklch(0.65_0.19_145/0.4)] text-[var(--color-success-green)] shadow-md hover:bg-[oklch(0.65_0.19_145/0.5)] hover:shadow-lg",
       },
       size: {
         default: "h-10 px-5 py-2.5",
