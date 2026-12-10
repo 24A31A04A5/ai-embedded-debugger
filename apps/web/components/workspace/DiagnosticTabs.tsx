@@ -152,8 +152,8 @@ export function DiagnosticTabs({
                 aria-label="Compiler output"
                 className="h-6 px-2.5 text-xs gap-1.5 data-[state=active]:bg-accent/15 data-[state=active]:text-foreground data-[state=active]:border-accent/30 font-medium transition-all duration-150"
               >
-                <FileTerminal className="h-3 w-3 text-warning" />
-                <span className="hidden sm:inline">Compiler Output</span>
+                <FileTerminal className="h-3 w-3" />
+                <span className="hidden sm:inline">Console</span>
                 {compilerLines > 0 && (
                   <span className="ml-1 rounded bg-accent/60 px-1 text-[9px] font-mono text-muted-foreground">
                     {compilerLines}
@@ -166,8 +166,8 @@ export function DiagnosticTabs({
                 aria-label="Serial and UART logs"
                 className="h-6 px-2.5 text-xs gap-1.5 data-[state=active]:bg-accent/15 data-[state=active]:text-foreground data-[state=active]:border-accent/30 font-medium transition-all duration-150"
               >
-                <Terminal className="h-3 w-3 text-foreground" />
-                <span className="hidden sm:inline">Serial / UART Logs</span>
+                <Terminal className="h-3 w-3" />
+                <span className="hidden sm:inline">Logs</span>
                 {serialLines > 0 && (
                   <span className="ml-1 rounded bg-accent/60 px-1 text-[9px] font-mono text-muted-foreground">
                     {serialLines}
@@ -180,8 +180,8 @@ export function DiagnosticTabs({
                 aria-label="Live serial monitor"
                 className="h-6 px-2.5 text-xs gap-1.5 data-[state=active]:bg-accent/15 data-[state=active]:text-foreground data-[state=active]:border-accent/30 font-medium transition-all duration-150"
               >
-                <Wifi className="h-3 w-3 text-foreground" />
-                <span className="hidden sm:inline">Live Serial Monitor</span>
+                <Wifi className="h-3 w-3" />
+                <span className="hidden sm:inline">Serial Monitor</span>
               </TabsTrigger>
             </TabsList>
             {sourceLabels.length > 0 && (

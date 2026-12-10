@@ -11,6 +11,9 @@ import {
   Code2,
   Eye,
   FileSearch,
+  Loader2,
+  PanelRightClose,
+  Sparkles,
   FileTerminal,
   Lightbulb,
   RotateCcw,
@@ -56,6 +59,16 @@ interface AIAnalysisPanelProps {
   // Streaming support (Phase 11.1)
   streamingClient?: StreamingDebugClient | null;
   onStreamingComplete?: (diagnosis: DiagnosisResult) => void;
+  onAnalyze?: () => void;
+  canAnalyze?: boolean;
+  analyzeDisabledReason?: string;
+  onPreviewFix?: () => void;
+  canPreviewFix?: boolean;
+  onApplyFix?: () => void;
+  canApplyFix?: boolean;
+  onExplain?: () => void;
+  embedDiffPreview?: boolean;
+  onToggleCollapse?: () => void;
 }
 
 /** Collapsible section wrapper for dense item lists */
@@ -117,6 +130,16 @@ export function AIAnalysisPanel({
   originalFirmwareCode,
   streamingClient,
   onStreamingComplete,
+  onAnalyze,
+  canAnalyze = false,
+  analyzeDisabledReason,
+  onPreviewFix,
+  canPreviewFix = false,
+  onApplyFix,
+  canApplyFix = false,
+  onExplain,
+  embedDiffPreview = true,
+  onToggleCollapse,
 }: AIAnalysisPanelProps) {
   // Streaming state (Phase 11.1)
   const [streamingDiagnosis, setStreamingDiagnosis] = useState<DiagnosisResult | null>(null);
@@ -288,28 +311,72 @@ export function AIAnalysisPanel({
             />
           )}
 
-          <Badge
-            variant={
-              effectiveIsAnalyzing
-                ? "ai"
-                : effectiveError
-                  ? "error"
-                  : effectiveDiagnosis
-                    ? "success"
-                    : "outline"
-            }
-            className="text-[10px] font-medium"
-          >
-            {effectiveIsAnalyzing
-              ? "Analyzing..."
-              : effectiveError
-                ? "Analysis Failed"
-                : effectiveDiagnosis
-                  ? "Diagnosis Complete"
-                  : "Awaiting Analysis"}
-          </Badge>
+          {onToggleCollapse && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7"
+              onClick={onToggleCollapse}
+              aria-label="Collapse AI diagnostics"
+            >
+              <PanelRightClose className="h-3.5 w-3.5" />
+            </Button>
+          )}
         </div>
       </div>
+
+      {onAnalyze && (
+        <div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border/70 px-2 py-1.5">
+          <Button
+            type="button"
+            size="sm"
+            className="h-7 rounded-lg px-2.5 text-[11px]"
+            onClick={onAnalyze}
+            disabled={!canAnalyze || effectiveIsAnalyzing}
+            title={analyzeDisabledReason}
+          >
+            {effectiveIsAnalyzing ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : (
+              <Sparkles className="h-3 w-3" />
+            )}
+            Analyze
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 rounded-lg px-2.5 text-[11px]"
+            onClick={onPreviewFix}
+            disabled={!canPreviewFix}
+          >
+            <Eye className="h-3 w-3" />
+            Preview Fix
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            className="h-7 rounded-lg px-2.5 text-[11px]"
+            onClick={onApplyFix}
+            disabled={!canApplyFix}
+          >
+            <Wrench className="h-3 w-3" />
+            Apply Fix
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            variant="ghost"
+            className="h-7 rounded-lg px-2 text-[11px]"
+            onClick={onExplain}
+            disabled={!effectiveDiagnosis}
+          >
+            Explain
+          </Button>
+        </div>
+      )}
 
       {/* Main Content Area */}
       <div className="flex-1 overflow-y-auto">
@@ -422,7 +489,7 @@ export function AIAnalysisPanel({
 
         {/* Diagnosis completed view */}
         {!effectiveIsAnalyzing && effectiveDiagnosis && (
-          <div className="flex flex-col gap-6 p-4 sm:p-6">
+          <div id="ai-diagnosis-root" className="flex flex-col gap-6 p-4 sm:p-6">
 
             {/* 1. Problem Observed */}
             <section className="space-y-2">
@@ -712,7 +779,7 @@ export function AIAnalysisPanel({
             )}
 
             {/* 9. AI Suggested Fix Diff Preview */}
-            {hasSuggestion && diffPreviewProps && (
+            {embedDiffPreview && hasSuggestion && diffPreviewProps && (
               <section className="space-y-3 pt-2">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">

@@ -1,19 +1,15 @@
 "use client";
 
-import Link from "next/link";
 import {
-  Bug,
   Code2,
-  FileClock,
   FileTerminal,
-  LayoutDashboard,
+  FolderOpen,
   Plus,
+  Sparkles,
   Terminal,
 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { BrandLogo } from "@/components/brand/BrandLogo";
-import { ThemeToggle } from "@/components/ui/theme-toggle";
 import {
   Tooltip,
   TooltipContent,
@@ -31,13 +27,11 @@ export type WorkspaceNavTarget =
 const mainNavItems: {
   target: WorkspaceNavTarget;
   label: string;
-  icon: typeof LayoutDashboard;
+  icon: typeof Code2;
 }[] = [
-  { target: "workspace", label: "Workspace", icon: LayoutDashboard },
-  { target: "editor", label: "Code Editor", icon: Code2 },
-  { target: "compiler", label: "Compiler Output", icon: FileTerminal },
+  { target: "editor", label: "Code editor", icon: Code2 },
+  { target: "compiler", label: "Console", icon: FileTerminal },
   { target: "serial", label: "Serial Monitor", icon: Terminal },
-  { target: "history", label: "Project Files & History", icon: FileClock },
 ];
 
 interface PremiumNavProps {
@@ -47,6 +41,10 @@ interface PremiumNavProps {
   activeTarget: WorkspaceNavTarget;
   onNavigate: (target: WorkspaceNavTarget) => void;
   onCreateProject?: () => void;
+  explorerOpen?: boolean;
+  onToggleExplorer?: () => void;
+  aiOpen?: boolean;
+  onToggleAi?: () => void;
 }
 
 export function PremiumNav({
@@ -56,26 +54,37 @@ export function PremiumNav({
   activeTarget,
   onNavigate,
   onCreateProject,
+  explorerOpen = false,
+  onToggleExplorer,
+  aiOpen = false,
+  onToggleAi,
 }: PremiumNavProps) {
   return (
     <nav
       aria-label="Workspace navigation"
       className={cn(
-        "flex h-full w-[72px] min-w-[72px] flex-col items-center gap-2 border-r border-border/60 bg-background/95 px-2 py-3 backdrop-blur-md",
+        "flex h-full w-12 min-w-12 flex-col items-center gap-1 border-r border-border bg-muted/30 px-1.5 py-2",
         className
       )}
     >
       <Tooltip delayDuration={300}>
         <TooltipTrigger asChild>
-          <Link
-            href="/"
-            aria-label="EmbedIQ home"
-            className="mb-3 flex h-10 w-full items-center justify-center rounded-lg transition-colors hover:bg-accent"
+          <button
+            type="button"
+            onClick={onToggleExplorer}
+            aria-label="File explorer"
+            aria-pressed={explorerOpen}
+            className={cn(
+              "flex h-9 w-9 items-center justify-center rounded-lg transition-colors",
+              explorerOpen
+                ? "bg-background text-foreground shadow-sm"
+                : "text-muted-foreground hover:bg-background/80 hover:text-foreground"
+            )}
           >
-            <BrandLogo className="h-8 w-8 object-contain" sizes="32px" />
-          </Link>
+            <FolderOpen className="h-4 w-4" />
+          </button>
         </TooltipTrigger>
-        <TooltipContent side="right">EmbedIQ</TooltipContent>
+        <TooltipContent side="right">File explorer</TooltipContent>
       </Tooltip>
 
       <div className="flex w-full flex-col gap-1">
@@ -92,10 +101,10 @@ export function PremiumNav({
                   aria-label={item.label}
                   aria-pressed={active}
                   className={cn(
-                    "flex h-10 w-full items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "flex h-9 w-9 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     active
-                      ? "bg-accent text-foreground"
-                      : "text-muted-foreground hover:bg-accent/70 hover:text-foreground"
+                      ? "bg-background text-foreground shadow-sm"
+                      : "text-muted-foreground hover:bg-background/80 hover:text-foreground"
                   )}
                 >
                   <Icon className="h-4 w-4" />
@@ -114,7 +123,7 @@ export function PremiumNav({
               type="button"
               onClick={onCreateProject}
               aria-label="Create project"
-              className="flex h-10 w-full items-center justify-center rounded-lg border border-border/60 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
               <Plus className="h-4 w-4" />
             </button>
@@ -154,20 +163,27 @@ export function PremiumNav({
           </Tooltip>
         )}
 
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Link
-              href="/workspace"
-              aria-label="Workspace"
-              className="flex h-9 w-full items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
-            >
-              <Bug className="h-4 w-4" />
-            </Link>
-          </TooltipTrigger>
-          <TooltipContent side="right">EmbedIQ workspace</TooltipContent>
-        </Tooltip>
-
-        <ThemeToggle />
+        {onToggleAi && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                onClick={onToggleAi}
+                aria-label="AI diagnostics"
+                aria-pressed={aiOpen}
+                className={cn(
+                  "flex h-9 w-9 items-center justify-center rounded-lg transition-colors",
+                  aiOpen
+                    ? "bg-background text-foreground shadow-sm"
+                    : "text-muted-foreground hover:bg-background hover:text-foreground"
+                )}
+              >
+                <Sparkles className="h-4 w-4" />
+              </button>
+            </TooltipTrigger>
+            <TooltipContent side="right">AI diagnostics</TooltipContent>
+          </Tooltip>
+        )}
       </div>
     </nav>
   );

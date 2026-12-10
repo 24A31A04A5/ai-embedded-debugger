@@ -115,6 +115,13 @@ html.dark .embediq-logo-dark {
   --glass-blur: 16px;
   --glass-blur-strong: 24px;
 
+  --ide-gloss-top: oklch(1 0 0);
+  --ide-gloss-bottom: oklch(0.955 0 0);
+  --ide-gloss-highlight: oklch(1 0 0 / 0.95);
+  --ide-solid-top: oklch(0.3 0 0);
+  --ide-solid-bottom: oklch(0.13 0 0);
+  --ide-solid-fg: oklch(0.98 0 0);
+
   --panel-radius: 1rem;
   --bento-gap: 1rem;
   --bento-gap-lg: 1.25rem;
@@ -167,6 +174,13 @@ html.dark .embediq-logo-dark {
   --glass-bg-subtle: oklch(0.16 0 0 / 0.65);
   --glass-border: oklch(0.5 0 0 / 0.16);
   --glass-border-strong: oklch(0.6 0 0 / 0.2);
+
+  --ide-gloss-top: oklch(0.27 0 0);
+  --ide-gloss-bottom: oklch(0.16 0 0);
+  --ide-gloss-highlight: oklch(1 0 0 / 0.12);
+  --ide-solid-top: oklch(0.97 0 0);
+  --ide-solid-bottom: oklch(0.86 0 0);
+  --ide-solid-fg: oklch(0.12 0 0);
 }
 
 @layer base {

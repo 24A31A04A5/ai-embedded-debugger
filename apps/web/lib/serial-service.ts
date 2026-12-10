@@ -74,6 +74,7 @@ export interface SerialPortInfo {
   product?: string;
   serialNumber?: string;
   path?: string;
+  baudRate?: number;
   isOpen: boolean;
   state: "detected" | "connecting" | "connected" | "error" | "disconnected";
 }
@@ -427,6 +428,7 @@ export class WebSerialConnection implements SerialConnection {
         manufacturer: this.port?.getInfo().manufacturer,
         product: this.port?.getInfo().product,
         serialNumber: this.port?.getInfo().serialNumber,
+        baudRate: config.baudRate,
         isOpen: true,
         state: "connected",
       };

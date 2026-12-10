@@ -80,6 +80,7 @@ interface ProjectFilesPanelProps {
   compilerOutput?: string;
   serialLogs?: string;
   className?: string;
+  onCollapse?: () => void;
 }
 
 export function ProjectFilesPanel({
@@ -97,6 +98,7 @@ export function ProjectFilesPanel({
   compilerOutput,
   serialLogs,
   className = "",
+  onCollapse,
 }: ProjectFilesPanelProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [isDraggingOver, setIsDraggingOver] = useState(false);
@@ -141,9 +143,19 @@ export function ProjectFilesPanel({
             Explorer
           </span>
         </div>
-        <span className="text-[10px] font-mono text-muted-foreground/50">
-          IDE
-        </span>
+        {onCollapse ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 px-1.5 text-[10px]"
+            onClick={onCollapse}
+          >
+            Hide
+          </Button>
+        ) : (
+          <span className="text-[10px] font-mono text-muted-foreground/50">IDE</span>
+        )}
       </div>
 
       {/* Open Editors */}

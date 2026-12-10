@@ -46,6 +46,8 @@ interface CodeDiffPreviewProps {
   onExportPatch?: () => void;
   /** Exposes the guarded Apply action to the editor toolbar. */
   onApplyHandlerReady?: (handler: (() => void) | null) => void;
+  /** Hide the in-preview Apply control when the IDE toolbar owns that action. */
+  hideApplyButton?: boolean;
 }
 
 // Safety validation result
@@ -169,6 +171,7 @@ export function CodeDiffPreview({
   suggestedCodeHash,
   onExportPatch,
   onApplyHandlerReady,
+  hideApplyButton = false,
 }: CodeDiffPreviewProps) {
   const { resolvedTheme } = useTheme();
   const leftEditorRef = useRef<{ getValue: () => string; setValue: (v: string) => void } | null>(null);
@@ -531,7 +534,7 @@ export function CodeDiffPreview({
               <div className="p-2 border-t border-border/30 space-y-2">
                 {/* Action buttons row */}
                 <div className="flex gap-2">
-                  {onApplyFix && !fixApplied && (
+                  {onApplyFix && !fixApplied && !hideApplyButton && (
                     <Button
                       variant="default"
                       size="sm"
@@ -668,7 +671,7 @@ export function CodeDiffPreview({
             <div className="p-3 border-t border-border/60 bg-muted/30 space-y-2">
               {/* Action buttons row */}
               <div className="flex items-center gap-2 flex-wrap">
-                {onApplyFix && (
+                {onApplyFix && !hideApplyButton && (
                   <Button
                     variant={fixApplied ? "success" : "default"}
                     size="sm"
