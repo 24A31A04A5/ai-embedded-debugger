@@ -181,15 +181,29 @@ else:
 
 ## Performance Metrics
 
+### Verified test results (release branch, December 2026)
+
 | Test | Result |
 |------|--------|
-| API Tests | 378 passed, 1 skipped |
-| Frontend Lint | No errors (warnings only) |
+| API Tests (pytest) | 439 passed, 3 skipped |
+| Ruff lint + format | Clean |
+| Mypy | No issues |
+| Frontend Lint | No errors |
 | TypeScript Check | No errors |
+| Frontend Unit Tests (Vitest) | 80 passed (13 files) |
 | Frontend Build | Successful |
-| Benchmark - Fix Accuracy | 100% (prompt_only, full_pipeline) |
-| Benchmark - Root Cause (dev) | 55.5% |
-| Benchmark - Root Cause (holdout) | 50% |
+
+### Benchmark harness output (MOCK / SYNTHETIC — not measured performance)
+
+> These figures come from mock-mode runs (`use_mock: true`, canned responses, no real model
+> calls). They prove the harness works, not that the debugger is accurate. If asked in the viva,
+> say real-model accuracy has not yet been measured; do not quote these as fix accuracy.
+
+| Metric (mock run) | Result (mock) |
+|-------------------|---------------|
+| Fix Accuracy (mock) | 100% (prompt_only, full_pipeline) |
+| Root Cause (dev, mock) | 55.5% |
+| Root Cause (holdout, mock) | 50% |
 
 ---
 
@@ -197,6 +211,9 @@ else:
 
 ### Authentication
 - Clerk JWT verification using `clerk-backend-api`
+- Session token `azp` (authorized party) checked against an allowlist
+  (`CLERK_AUTHORIZED_PARTIES`, else non-wildcard `CORS_ORIGINS`); production fails closed
+  with 503 if no non-local origin is configured
 - Automatic token refresh and validation
 - Request-scoped user identity
 

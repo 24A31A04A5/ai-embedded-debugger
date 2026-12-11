@@ -180,13 +180,18 @@ See `PRODUCTION_READINESS_CHECKLIST.md` for detailed steps.
 
 ---
 
-## Key Metrics (from Benchmark Evaluation)
+## Benchmark Harness Output (MOCK / SYNTHETIC — not measured performance)
 
-| Metric | prompt_only | full_pipeline |
-|--------|-------------|---------------|
-| Fix Accuracy | 100% | 100% |
-| Root Cause Accuracy | 55.5% | 55.5% |
-| Avg Latency | 0.06s | 0.06s |
+> **Do not present these as accuracy results.** The numbers below come from benchmark runs in
+> mock mode (`use_mock: true`): canned responses, no real model calls, near-zero latency. They
+> only show that the benchmark harness runs end to end. Real-model accuracy has not been
+> measured for this release, so there is no supported real-world fix accuracy figure.
+
+| Metric (mock run) | prompt_only (mock) | full_pipeline (mock) |
+|-------------------|--------------------|----------------------|
+| Fix Accuracy (mock) | 100% | 100% |
+| Root Cause Accuracy (mock) | 55.5% | 55.5% |
+| Avg Latency (mock, no model call) | 0.06s | 0.06s |
 
 ## Technical Highlights
 
