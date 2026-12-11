@@ -117,25 +117,31 @@ Phase 13 has been successfully completed. All deliverables for the AI Embedded D
 
 ---
 
-## Benchmark Evaluation Results
+## Benchmark Evaluation Results (MOCK / SYNTHETIC — not measured performance)
 
-### Development Set (18 cases)
+> **Warning: mock results.** Every number in the tables below came from benchmark runs with
+> `use_mock: true`. The responses were canned mock outputs, not real model calls, and the
+> runs recorded 0 ms latency. These figures only show that the benchmark harness runs end to
+> end. They are **not** measured accuracy for any AI provider and must not be cited as
+> evaluation results.
 
-| Approach | Fix Accuracy | Root Cause Accuracy | Confidence Accuracy |
+### Development Set (18 cases) — mock run
+
+| Approach (mock) | Fix Accuracy (mock) | Root Cause Accuracy (mock) | Confidence Accuracy (mock) |
 |----------|--------------|---------------------|---------------------|
 | prompt_only | 100% | 55.5% | 100% |
 | full_pipeline | 100% | 55.5% | 100% |
 | plain_gemini | 0% | 0% | 0% |
 
-### Holdout Set (8 cases)
+### Holdout Set (8 cases) — mock run
 
-| Approach | Fix Accuracy | Root Cause Accuracy | Confidence Accuracy |
+| Approach (mock) | Fix Accuracy (mock) | Root Cause Accuracy (mock) | Confidence Accuracy (mock) |
 |----------|--------------|---------------------|---------------------|
 | prompt_only | 100% | 50% | 100% |
 | full_pipeline | 100% | 50% | 100% |
 | plain_gemini | 0% | 0% | 0% |
 
-**Key Insight**: Prompt-only approach achieves 100% fix accuracy, demonstrating the effectiveness of the structured debugging prompt format.
+**Note**: These are synthetic mock-mode results, so no conclusion about prompt or pipeline effectiveness can be drawn from them. Real-model evaluation results are pending.
 
 ---
 
