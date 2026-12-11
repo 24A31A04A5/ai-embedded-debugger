@@ -16,25 +16,19 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
-from fastapi.testclient import TestClient
 
-from app.core.auth import get_current_user
-from app.core.database import get_db
-from app.main import app
-from app.models.document import Document
 from app.models.document_chunk import DocumentChunk
 from app.models.project import Project
 from app.models.user import User
-from app.schemas.document import DocumentSearchRequest, DocumentSearchResultItem
+from app.schemas.document import DocumentSearchResultItem
 from app.services.embedding import BaseEmbeddingService
 from app.services.retrieval import (
     DocumentRetrievalService,
     extract_query_intent,
 )
-
 
 # ─────────────────────────────────────────────
 # Shared test fixtures
@@ -82,7 +76,10 @@ def sample_chunks(mock_project: Project) -> list[tuple[DocumentChunk, str, float
         id=uuid.uuid4(),
         document_id=doc_id,
         chunk_index=1,
-        content="TIM2_CR1 Register (offset 0x00, Reset value 0x0000): Bit 0 CEN: Counter enable. Bit 4 DIR: Direction (0=Upcounter, 1=Downcounter).",
+        content=(
+            "TIM2_CR1 Register (offset 0x00, Reset value 0x0000): Bit 0 CEN: Counter enable. "
+            "Bit 4 DIR: Direction (0=Upcounter, 1=Downcounter)."
+        ),
         page_number=15,
         metadata_json={
             "content_type": "register_description",
@@ -94,7 +91,9 @@ def sample_chunks(mock_project: Project) -> list[tuple[DocumentChunk, str, float
         id=uuid.uuid4(),
         document_id=doc_id,
         chunk_index=2,
-        content="Table 4-2. Pin Definitions: Pin 42 is GPIO21 / I2C1_SDA. Pin 43 is GPIO22 / I2C1_SCL.",
+        content=(
+            "Table 4-2. Pin Definitions: Pin 42 is GPIO21 / I2C1_SDA. Pin 43 is GPIO22 / I2C1_SCL."
+        ),
         page_number=45,
         metadata_json={
             "content_type": "pin_configuration",
@@ -107,7 +106,9 @@ def sample_chunks(mock_project: Project) -> list[tuple[DocumentChunk, str, float
         id=uuid.uuid4(),
         document_id=doc_id,
         chunk_index=3,
-        content="Table 25. Electrical Characteristics: VDD supply voltage min 1.7V, typ 3.3V, max 3.6V.",
+        content=(
+            "Table 25. Electrical Characteristics: VDD supply voltage min 1.7V, typ 3.3V, max 3.6V."
+        ),
         page_number=62,
         metadata_json={
             "content_type": "table_or_specification",
@@ -190,7 +191,7 @@ class TestMetadataFiltering:
         )
 
         assert len(results) == 1
-        assert results[0].metadata_json["content_type"] == "register_description"
+        assert (results[0].metadata_json or {})["content_type"] == "register_description"
         assert "TIM2_CR1" in results[0].content
 
     def test_filter_by_page_number(
@@ -234,7 +235,7 @@ class TestSectionAwareRetrieval:
         )
 
         assert len(results) == 1
-        assert "Pinouts" in results[0].metadata_json["section"]
+        assert "Pinouts" in (results[0].metadata_json or {})["section"]
         assert "GPIO21" in results[0].content
 
 
@@ -258,7 +259,7 @@ class TestRegisterAndSpecRetrieval:
         )
 
         assert len(results) == 1
-        assert results[0].metadata_json["has_register"] is True
+        assert (results[0].metadata_json or {})["has_register"] is True
         assert "TIM2_CR1" in results[0].content
 
     def test_filter_by_has_table_flag(
@@ -276,7 +277,7 @@ class TestRegisterAndSpecRetrieval:
 
         assert len(results) == 2
         for r in results:
-            assert r.metadata_json["has_table"] is True
+            assert (r.metadata_json or {})["has_table"] is True
 
 
 # ─────────────────────────────────────────────
@@ -299,7 +300,7 @@ class TestPinoutRetrieval:
         )
 
         assert len(results) == 1
-        assert results[0].metadata_json["has_pinout"] is True
+        assert (results[0].metadata_json or {})["has_pinout"] is True
         assert "GPIO21" in results[0].content
 
 
@@ -325,7 +326,7 @@ class TestRelevanceRanking:
 
         assert len(results) >= 1
         # Top result should be the register chunk
-        assert results[0].metadata_json.get("has_register") is True
+        assert (results[0].metadata_json or {}).get("has_register") is True
 
 
 # ─────────────────────────────────────────────
@@ -380,4 +381,3 @@ class TestNoResultHandling:
         mock_db = MagicMock()
         svc = DocumentRetrievalService(db=mock_db, embedding_service=MockEmbeddingService())
         assert svc.search(project_id=mock_project.id, query="Test", top_k=0) == []
-

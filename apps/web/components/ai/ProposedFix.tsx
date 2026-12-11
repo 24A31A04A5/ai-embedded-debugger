@@ -2,7 +2,8 @@
 
 import * as React from "react";
 import { useState } from "react";
-import { Check, Copy } from "lucide-react";
+import { Check, Copy, Wrench } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { CodeViewer } from "@/components/CodeViewer";
 
 interface ProposedFixProps {
@@ -32,32 +33,50 @@ export function ProposedFix({ proposedFix, correctedCode }: ProposedFixProps) {
       correctedCode.startsWith("-"));
 
   return (
-    <div className="space-y-2.5">
-      {proposedFix && <p className="text-xs leading-relaxed text-foreground/90">{proposedFix}</p>}
+    <div className="space-y-3">
+      {/* Explanation text */}
+      <div className="p-3.5 rounded-xl border border-border/50 bg-card/60 backdrop-blur-sm">
+        <p className="text-xs sm:text-sm leading-relaxed text-foreground/90 font-medium">
+          {proposedFix}
+        </p>
+      </div>
 
+      {/* Corrected Code Block */}
       {correctedCode && (
-        <div className="lg-well overflow-hidden">
-          <div className="flex h-12 lg:h-8 items-center justify-between border-b border-white/[0.06] pl-3 pr-1">
-            <span className="font-mono text-[11px] text-muted-foreground">
-              {isDiff ? "patch.diff" : "Corrected code"}
-            </span>
-            <button
-              type="button"
+        <div className="rounded-xl border border-border/60 bg-[var(--color-code-bg)] overflow-hidden shadow-lg">
+          <div className="flex items-center justify-between px-3.5 py-2 border-b border-border/50 bg-card/80 text-xs">
+            <div className="flex items-center gap-2 text-muted-foreground font-mono text-[11px]">
+              <Wrench className="h-3.5 w-3.5 text-[var(--accent-purple)]" />
+              <span>{isDiff ? "Proposed Patch Diff" : "Corrected Firmware Snippet"}</span>
+            </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-7 px-2.5 text-[11px] gap-1.5 text-muted-foreground hover:text-foreground"
               onClick={handleCopy}
               aria-label="Copy corrected code"
-              className={`flex h-11 lg:h-6 items-center gap-1 rounded-full px-3 lg:px-2.5 text-[11px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60 ${
-                copied ? "bg-[var(--color-success-green)]/15 text-[var(--color-success-green)]" : "lg-ghost text-muted-foreground hover:text-foreground"
-              }`}
             >
-              {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-              {copied ? "Copied" : "Copy"}
-            </button>
+              {copied ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-[var(--color-success-green)]" />
+                  <span className="text-[var(--color-success-green)] font-medium">Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" />
+                  <span>Copy Code</span>
+                </>
+              )}
+            </Button>
           </div>
-          <CodeViewer
-            code={correctedCode}
-            language={isDiff ? "diff" : "cpp"}
-            className="max-h-80 rounded-none border-0 bg-transparent p-3 text-[12px] leading-[18px]"
-          />
+
+          <div className="overflow-x-auto">
+            <CodeViewer
+              code={correctedCode}
+              language={isDiff ? "diff" : "cpp"}
+              className="border-0 rounded-none p-4 text-[12px] sm:text-[13px] leading-relaxed"
+            />
+          </div>
         </div>
       )}
     </div>

@@ -17,14 +17,16 @@ from app.core.security import sanitize_filename
 from app.models.project import Project
 from app.models.project_file import ProjectFile
 from app.models.user import User
-from app.schemas.file import ProjectFileContentResponse, ProjectFileResponse
+from app.schemas.file import (
+    ProjectFileContentResponse,
+    ProjectFileResponse,
+    ProjectFileUpdateRequest,
+)
 from app.services.storage import BaseStorageService, get_storage_service
-
-
 
 router = APIRouter(prefix="/projects", tags=["files"])
 
-CODE_EXTENSIONS = {".c", ".cpp", ".h", ".hpp", ".cc", ".cxx", ".ino"}
+CODE_EXTENSIONS = {".c", ".cpp", ".h", ".hpp", ".cc", ".cxx", ".ino", ".py"}
 LOG_EXTENSIONS = {".log", ".txt"}
 ALLOWED_EXTENSIONS = CODE_EXTENSIONS | LOG_EXTENSIONS
 
@@ -75,15 +77,14 @@ async def upload_project_file(
     settings = get_settings()
 
     # Enforce maximum files per project quota
-    current_count = (
-        db.query(ProjectFile)
-        .filter(ProjectFile.project_id == project.id)
-        .count()
-    )
+    current_count = db.query(ProjectFile).filter(ProjectFile.project_id == project.id).count()
     if current_count >= settings.max_files_per_project:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Project has reached the maximum allowed limit of {settings.max_files_per_project} files.",
+            detail=(
+                "Project has reached the maximum allowed limit of "
+                f"{settings.max_files_per_project} files."
+            ),
         )
 
     original_filename = file.filename or "uploaded_file"
@@ -127,7 +128,6 @@ async def upload_project_file(
     checksum = hashlib.sha256(content).hexdigest()
     file_id = uuid.uuid4()
     storage_key = f"projects/{project.id}/files/{file_id}_{safe_filename}"
-
 
     storage.upload_file(
         storage_key=storage_key,
@@ -198,15 +198,13 @@ def list_project_files(
     return results
 
 
-@router.get("/{project_id}/files/{file_id}", response_model=ProjectFileContentResponse)
-def get_project_file_content(
+def _get_project_file_for_user(
     project_id: str,
     file_id: str,
-    current_user: Annotated[User, Depends(get_current_user)],
-    db: Annotated[Session, Depends(get_db)],
-    storage: Annotated[BaseStorageService, Depends(get_storage_service)] = None,  # type: ignore[assignment]
-) -> ProjectFileContentResponse:
-    """Retrieve metadata and decoded text content for a specific file."""
+    current_user: User,
+    db: Session,
+) -> tuple[Project, ProjectFile]:
+    """Verify project ownership and resolve a project file record."""
     project = get_project_for_user(project_id, current_user, db)
 
     try:
@@ -227,6 +225,20 @@ def get_project_file_content(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="File not found",
         )
+
+    return project, db_file
+
+
+@router.get("/{project_id}/files/{file_id}", response_model=ProjectFileContentResponse)
+def get_project_file_content(
+    project_id: str,
+    file_id: str,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    storage: Annotated[BaseStorageService, Depends(get_storage_service)] = None,  # type: ignore[assignment]
+) -> ProjectFileContentResponse:
+    """Retrieve metadata and decoded text content for a specific file."""
+    _, db_file = _get_project_file_for_user(project_id, file_id, current_user, db)
 
     try:
         raw_bytes = storage.get_file(db_file.storage_key)
@@ -243,6 +255,83 @@ def get_project_file_content(
     return ProjectFileContentResponse(metadata=metadata_res, content=text_content)
 
 
+@router.put(
+    "/{project_id}/files/{file_id}",
+    response_model=ProjectFileResponse,
+    dependencies=[Depends(check_upload_rate_limit)],
+)
+def update_project_file(
+    project_id: str,
+    file_id: str,
+    payload: ProjectFileUpdateRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[Session, Depends(get_db)],
+    storage: Annotated[BaseStorageService, Depends(get_storage_service)] = None,  # type: ignore[assignment]
+) -> ProjectFileResponse:
+    """Update an existing project file's contents (and optionally filename) in place."""
+    project, db_file = _get_project_file_for_user(project_id, file_id, current_user, db)
+    settings = get_settings()
+
+    content_bytes = payload.content.encode("utf-8")
+    if len(content_bytes) == 0:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Updated file content cannot be empty.",
+        )
+
+    max_bytes = settings.max_upload_size_mb * 1024 * 1024
+    if len(content_bytes) > max_bytes:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+            detail=f"File exceeds maximum allowed size of {settings.max_upload_size_mb} MB",
+        )
+
+    old_storage_key = db_file.storage_key
+    new_filename = db_file.filename
+    new_file_type = db_file.file_type
+    new_storage_key = old_storage_key
+
+    if payload.filename is not None and payload.filename.strip():
+        safe_filename = sanitize_filename(payload.filename, default=db_file.filename)
+        file_ext = Path(safe_filename).suffix.lower()
+        if file_ext not in ALLOWED_EXTENSIONS:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    f"Unsupported file extension '{file_ext}'. Allowed extensions: "
+                    f"{', '.join(sorted(ALLOWED_EXTENSIONS))}"
+                ),
+            )
+        new_filename = safe_filename
+        new_file_type = "code" if file_ext in CODE_EXTENSIONS else "log"
+        if safe_filename != db_file.filename:
+            new_storage_key = f"projects/{project.id}/files/{db_file.id}_{safe_filename}"
+
+    storage.upload_file(
+        storage_key=new_storage_key,
+        data=content_bytes,
+        content_type="text/plain; charset=utf-8",
+    )
+    if new_storage_key != old_storage_key:
+        try:
+            storage.delete_file(old_storage_key)
+        except FileNotFoundError:
+            pass
+
+    db_file.filename = new_filename
+    db_file.file_type = new_file_type
+    db_file.size_bytes = len(content_bytes)
+    db_file.checksum = hashlib.sha256(content_bytes).hexdigest()
+    db_file.storage_key = new_storage_key
+    db_file.updated_at = datetime.now(UTC)
+    db.commit()
+    db.refresh(db_file)
+
+    res = ProjectFileResponse.model_validate(db_file)
+    res.download_url = storage.get_download_url(new_storage_key)
+    return res
+
+
 @router.delete("/{project_id}/files/{file_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_project_file(
     project_id: str,
@@ -252,26 +341,7 @@ def delete_project_file(
     storage: Annotated[BaseStorageService, Depends(get_storage_service)] = None,  # type: ignore[assignment]
 ) -> Response:
     """Delete a file from both object storage and the database."""
-    project = get_project_for_user(project_id, current_user, db)
-
-    try:
-        file_uuid = uuid.UUID(file_id)
-    except ValueError as err:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="File not found",
-        ) from err
-
-    db_file = (
-        db.query(ProjectFile)
-        .filter(ProjectFile.id == file_uuid, ProjectFile.project_id == project.id)
-        .first()
-    )
-    if not db_file:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="File not found",
-        )
+    _, db_file = _get_project_file_for_user(project_id, file_id, current_user, db)
 
     storage.delete_file(db_file.storage_key)
     db.delete(db_file)

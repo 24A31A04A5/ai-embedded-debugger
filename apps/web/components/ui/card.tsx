@@ -13,11 +13,11 @@ const cardVariants = cva(
           "bg-[var(--color-surface-raised)] border-border/80 shadow-elevated",
         glass: "glass-panel shadow-sm",
         glassCard: "glass-card",
-        ai: "border-[var(--accent-purple)]/30 bg-gradient-to-b from-[oklch(0.18_0.02_270/0.7)] to-[oklch(0.14_0.02_260/0.7)] shadow-sm backdrop-blur-md",
+        ai: "border-border bg-card shadow-sm",
         interactive:
-          "bg-card border-border shadow-sm hover:border-[var(--accent-purple)]/50 hover:bg-[var(--color-surface-overlay)] cursor-pointer",
+          "bg-card border-border shadow-sm hover:border-foreground/30 hover:bg-[var(--color-surface-overlay)] cursor-pointer",
         selected:
-          "bg-card border-[var(--accent-purple)] ring-1 ring-[var(--accent-purple)]/40 shadow-sm",
+          "bg-card border-foreground ring-1 ring-foreground/20 shadow-sm",
       },
     },
     defaultVariants: {

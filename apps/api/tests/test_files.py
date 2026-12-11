@@ -65,8 +65,12 @@ def in_memory_storage() -> InMemoryStorageService:
     return InMemoryStorageService()
 
 
+@pytest.mark.parametrize("filename", ["main.c", "sketch.ino", "script.py"])
 def test_upload_file_success(
-    mock_user: User, mock_project: Project, in_memory_storage: InMemoryStorageService
+    mock_user: User,
+    mock_project: Project,
+    in_memory_storage: InMemoryStorageService,
+    filename: str,
 ) -> None:
     mock_db = MagicMock()
 
@@ -92,11 +96,11 @@ def test_upload_file_success(
         file_content = b"#include <stdio.h>\nvoid setup() {}"
         response = client.post(
             f"/v1/projects/{mock_project.id}/files/upload",
-            files={"file": ("main.c", io.BytesIO(file_content), "text/x-c")},
+            files={"file": (filename, io.BytesIO(file_content), "text/plain")},
         )
         assert response.status_code == 201
         data = response.json()
-        assert data["filename"] == "main.c"
+        assert data["filename"] == filename
         assert data["file_type"] == "code"
         assert data["size_bytes"] == len(file_content)
         assert data["download_url"] is not None
@@ -267,5 +271,95 @@ def test_project_not_found_or_unauthorized(
         response = client.get(f"/v1/projects/{uuid.uuid4()}/files")
         assert response.status_code == 404
         assert response.json()["detail"] == "Project not found"
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_update_file_persists_content_and_preserves_id(
+    mock_user: User, mock_project: Project, in_memory_storage: InMemoryStorageService
+) -> None:
+    mock_db = MagicMock()
+    file_id = uuid.uuid4()
+    storage_key = f"projects/{mock_project.id}/files/{file_id}_main.ino"
+    in_memory_storage.upload_file(storage_key, b"void setup() {}")
+
+    file_record = ProjectFile(
+        id=file_id,
+        project_id=mock_project.id,
+        filename="main.ino",
+        file_type="code",
+        size_bytes=15,
+        checksum="oldhash",
+        storage_key=storage_key,
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
+    )
+
+    mock_db.query.return_value.filter.return_value.first.side_effect = [
+        mock_project,
+        file_record,
+        mock_project,
+        file_record,
+    ]
+
+    app.dependency_overrides[get_current_user] = lambda: mock_user
+    app.dependency_overrides[get_db] = lambda: mock_db
+    app.dependency_overrides[get_storage_service] = lambda: in_memory_storage
+
+    client = TestClient(app)
+    updated_source = "void setup() { Serial.begin(9600); }\nvoid loop() {}"
+    try:
+        put_res = client.put(
+            f"/v1/projects/{mock_project.id}/files/{file_id}",
+            json={"content": updated_source},
+        )
+        assert put_res.status_code == 200
+        put_data = put_res.json()
+        assert put_data["id"] == str(file_id)
+        assert put_data["filename"] == "main.ino"
+        assert put_data["size_bytes"] == len(updated_source.encode("utf-8"))
+        assert mock_db.commit.called
+
+        get_res = client.get(f"/v1/projects/{mock_project.id}/files/{file_id}")
+        assert get_res.status_code == 200
+        assert get_res.json()["content"] == updated_source
+    finally:
+        app.dependency_overrides.clear()
+
+
+def test_update_file_rejects_empty_content(
+    mock_user: User, mock_project: Project, in_memory_storage: InMemoryStorageService
+) -> None:
+    mock_db = MagicMock()
+    file_id = uuid.uuid4()
+    storage_key = f"projects/{mock_project.id}/files/{file_id}_main.c"
+    in_memory_storage.upload_file(storage_key, b"int main(void) { return 0; }")
+
+    file_record = ProjectFile(
+        id=file_id,
+        project_id=mock_project.id,
+        filename="main.c",
+        file_type="code",
+        size_bytes=28,
+        checksum="hashc",
+        storage_key=storage_key,
+        created_at=datetime.now(UTC),
+        updated_at=datetime.now(UTC),
+    )
+
+    mock_db.query.return_value.filter.return_value.first.side_effect = [mock_project, file_record]
+
+    app.dependency_overrides[get_current_user] = lambda: mock_user
+    app.dependency_overrides[get_db] = lambda: mock_db
+    app.dependency_overrides[get_storage_service] = lambda: in_memory_storage
+
+    client = TestClient(app)
+    try:
+        response = client.put(
+            f"/v1/projects/{mock_project.id}/files/{file_id}",
+            json={"content": ""},
+        )
+        assert response.status_code == 400
+        assert "empty" in response.json()["detail"].lower()
     finally:
         app.dependency_overrides.clear()

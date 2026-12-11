@@ -5,7 +5,8 @@ from __future__ import annotations
 import math
 import uuid
 from datetime import UTC, datetime
-from unittest.mock import MagicMock, patch
+from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -13,14 +14,12 @@ from fastapi.testclient import TestClient
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.main import app
-from app.models.document import Document
 from app.models.document_chunk import DocumentChunk
 from app.models.project import Project
 from app.models.user import User
-from app.schemas.document import DocumentSearchRequest, DocumentSearchResultItem
+from app.schemas.document import DocumentSearchResultItem
 from app.services.embedding import BaseEmbeddingService, EmbeddingError
 from app.services.retrieval import DocumentRetrievalService, compute_cosine_similarity
-
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -80,7 +79,7 @@ def make_test_chunk(
     chunk_index: int = 0,
     content: str = "Test chunk content",
     page_number: int | None = 1,
-    metadata_json: dict | None = None,
+    metadata_json: dict[str, Any] | None = None,
     embedding: list[float] | None = None,
 ) -> DocumentChunk:
     return DocumentChunk(
@@ -190,9 +189,7 @@ class TestDocumentRetrievalService:
         mock_filter3 = mock_filter2.filter.return_value
         mock_order = mock_filter3.order_by.return_value
         # When similarity_threshold > -1.0, there are filter calls
-        mock_order.limit.return_value.all.return_value = [
-            (chunk, "esp32_datasheet.pdf", 0.92)
-        ]
+        mock_order.limit.return_value.all.return_value = [(chunk, "esp32_datasheet.pdf", 0.92)]
         # Fallback chain for flexible filter mocking
         mock_filter2.order_by.return_value.limit.return_value.all.return_value = [
             (chunk, "esp32_datasheet.pdf", 0.92)
@@ -293,6 +290,7 @@ class TestDocumentSearchEndpoint:
         app.dependency_overrides[get_db] = lambda: mock_db
 
         from app.routers.documents import get_retrieval_service
+
         app.dependency_overrides[get_retrieval_service] = lambda: mock_retrieval
 
         client = TestClient(app)
@@ -345,6 +343,7 @@ class TestDocumentSearchEndpoint:
         app.dependency_overrides[get_db] = lambda: mock_db
 
         from app.routers.documents import get_retrieval_service
+
         app.dependency_overrides[get_retrieval_service] = lambda: mock_retrieval
 
         doc_filter_id = uuid.uuid4()
@@ -453,6 +452,7 @@ class TestDocumentSearchEndpoint:
         app.dependency_overrides[get_db] = lambda: mock_db
 
         from app.routers.documents import get_retrieval_service
+
         app.dependency_overrides[get_retrieval_service] = lambda: mock_retrieval
 
         client = TestClient(app)

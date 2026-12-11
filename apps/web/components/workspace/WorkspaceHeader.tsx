@@ -1,18 +1,31 @@
 "use client";
 
-import React from "react";
+import React, { useRef } from "react";
 import Link from "next/link";
 import {
+  Check,
   ChevronDown,
+  Cpu,
+  Download,
   FolderOpen,
   History,
   Loader2,
-  PanelLeftClose,
-  PanelLeftOpen,
+  PanelLeft,
   Plus,
+  Save,
   Sparkles,
+  Terminal,
+  Trash2,
+  Upload,
 } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
+import { BrandLogo } from "@/components/brand/BrandLogo";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,8 +34,22 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import {
+  Menubar,
+  MenubarContent,
+  MenubarItem,
+  MenubarMenu,
+  MenubarSeparator,
+  MenubarTrigger,
+} from "@/components/ui/menubar";
 import { UserButton } from "@clerk/nextjs";
-import { type DebugSessionSummary } from "@/lib/api-client";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
+import {
+  type DebugSessionSummary,
+  BOARD_TYPES,
+  type BoardType,
+} from "@/lib/api-client";
+import type { SerialConnectionState } from "@/lib/serial-service";
 
 export type Project = {
   id: string;
@@ -32,196 +59,473 @@ export type Project = {
 };
 
 interface WorkspaceHeaderProps {
+  sidebarOpen: boolean;
   mobileSidebarOpen: boolean;
+  onToggleSidebar: () => void;
   onToggleMobileSidebar: () => void;
   activeProject?: Project;
   projects?: Project[];
   onSelectProject?: (id: string) => void;
   onCreateProject?: () => void;
+  onDeleteProject?: (project: Project) => void;
   sessions?: DebugSessionSummary[];
   activeSessionId?: string | null;
   onSelectSession?: (id: string) => void;
   isAnalyzing: boolean;
   onAnalyze: () => void;
   canAnalyze: boolean;
+  analyzeDisabledReason?: string;
   hasDiagnosis: boolean;
-  className?: string;
+  onOpenVoiceMode: () => void;
+  selectedBoard?: BoardType;
+  onBoardChange?: (board: BoardType) => void;
+  isUploading?: boolean;
+  onUploadFile?: (file: File) => void;
+  fileInputRef?: React.RefObject<HTMLInputElement>;
+  serialConnection?: SerialConnectionState;
+  onOpenSerialMonitor?: () => void;
+  onSave?: () => void;
+  canSave?: boolean;
+  isSaving?: boolean;
+  onSaveAs?: () => void;
+  canSaveAs?: boolean;
+  onDownload?: () => void;
+  canDownload?: boolean;
+  onVerify?: () => void;
+  canVerify?: boolean;
+  isVerifying?: boolean;
+  verifyDisabledReason?: string;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  onUndo?: () => void;
+  onRedo?: () => void;
+  canRevert?: boolean;
+  onRevert?: () => void;
+  canExportPatch?: boolean;
+  onExportPatch?: () => void;
+  canPreviewFix?: boolean;
+  onPreviewFix?: () => void;
+  canApplyFix?: boolean;
+  onApplyFix?: () => void;
+  onToggleDiagnostics?: () => void;
+  aiPanelOpen?: boolean;
+  onToggleAiPanel?: () => void;
 }
 
-const PILL =
-  "lg-chip inline-flex h-11 lg:h-8 min-w-0 items-center gap-1.5 rounded-full px-3 text-xs font-medium text-foreground/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60";
+const gloss =
+  "h-8 rounded-lg border border-border bg-[linear-gradient(180deg,var(--ide-gloss-top),var(--ide-gloss-bottom))] px-2.5 text-xs font-medium text-foreground shadow-[inset_0_1px_0_var(--ide-gloss-highlight),0_1px_2px_oklch(0_0_0/0.06)] transition-all duration-150 hover:-translate-y-px hover:shadow-[inset_0_1px_0_var(--ide-gloss-highlight),0_4px_10px_oklch(0_0_0/0.08)] active:translate-y-0 active:scale-[0.98]";
 
-const MENU_CONTENT = "lg-glass lg-glass-strong rounded-2xl border-0 p-1.5 text-foreground";
-const MENU_LABEL = "px-2 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground";
-const MENU_ITEM = "cursor-pointer rounded-xl px-2.5 py-2 text-xs focus:bg-white/10";
+const solid =
+  "h-8 rounded-lg border border-foreground/20 bg-[linear-gradient(180deg,var(--ide-solid-top),var(--ide-solid-bottom))] px-2.5 text-xs font-semibold text-[var(--ide-solid-fg)] shadow-[inset_0_1px_0_oklch(1_0_0/0.16),0_1px_2px_oklch(0_0_0/0.18)] transition-all duration-150 hover:-translate-y-px hover:brightness-110 active:translate-y-0 active:scale-[0.98]";
+
+function portLabel(serialConnection?: SerialConnectionState) {
+  const info = serialConnection?.info;
+  if (!info?.isOpen || info.state === "disconnected") return "No port";
+  if (info.state === "connecting") return "Connecting";
+  return info.product || info.manufacturer || info.path || "Web Serial";
+}
 
 export function WorkspaceHeader({
   mobileSidebarOpen,
+  onToggleSidebar,
   onToggleMobileSidebar,
   activeProject,
   projects = [],
   onSelectProject,
   onCreateProject,
+  onDeleteProject,
   sessions = [],
   activeSessionId,
   onSelectSession,
   isAnalyzing,
   onAnalyze,
   canAnalyze,
-  hasDiagnosis,
-  className = "",
+  analyzeDisabledReason,
+  onOpenVoiceMode,
+  selectedBoard,
+  onBoardChange,
+  isUploading = false,
+  onUploadFile,
+  fileInputRef: externalFileInputRef,
+  serialConnection,
+  onOpenSerialMonitor,
+  onSave,
+  canSave = false,
+  isSaving = false,
+  onSaveAs,
+  canSaveAs = false,
+  onDownload,
+  canDownload = false,
+  onVerify,
+  canVerify = false,
+  isVerifying = false,
+  verifyDisabledReason,
+  canUndo = false,
+  canRedo = false,
+  onUndo,
+  onRedo,
+  canRevert = false,
+  onRevert,
+  canExportPatch = false,
+  onExportPatch,
+  canPreviewFix = false,
+  onPreviewFix,
+  canApplyFix = false,
+  onApplyFix,
+  onToggleDiagnostics,
+  aiPanelOpen = false,
+  onToggleAiPanel,
 }: WorkspaceHeaderProps) {
-  const activeSession = sessions.find((s) => s.id === activeSessionId);
-  const status = isAnalyzing
-    ? { label: "Analyzing", dot: "bg-[var(--accent-purple)] animate-pulse motion-reduce:animate-none" }
-    : hasDiagnosis
-      ? { label: "Diagnosis ready", dot: "bg-[var(--color-success-green)] shadow-[0_0_8px_oklch(0.65_0.19_145/0.8)]" }
-      : { label: "Idle", dot: "bg-muted-foreground/70" };
+  const internalFileInputRef = useRef<HTMLInputElement>(null);
+  const fileInputRef = externalFileInputRef || internalFileInputRef;
+  const activeSession = sessions.find((session) => session.id === activeSessionId);
+  const boardLabel = selectedBoard
+    ? BOARD_TYPES.find((board) => board.value === selectedBoard)?.label
+    : "Board";
+  const port = portLabel(serialConnection);
+
+  const openFilePicker = () => fileInputRef.current?.click();
 
   return (
-    <header
-      className={`lg-glass z-20 flex h-14 shrink-0 items-center justify-between gap-2 px-2 sm:px-3 lg:h-[52px] lg:rounded-[18px] ${className}`}
-    >
-      {/* Left: explorer drawer toggle (< lg) + brand */}
-      <div className="flex min-w-0 items-center gap-1.5">
-        <button
-          type="button"
-          className="lg-ghost flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60 lg:hidden"
+    <header className="relative z-20 shrink-0 border-b border-border bg-background">
+      <div className="flex h-10 min-w-0 items-center gap-1.5 px-2">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7 lg:hidden"
           onClick={onToggleMobileSidebar}
-          aria-label={mobileSidebarOpen ? "Close Explorer" : "Open Explorer"}
-          aria-expanded={mobileSidebarOpen}
+          aria-label={mobileSidebarOpen ? "Close file explorer" : "Open file explorer"}
         >
-          {mobileSidebarOpen ? <PanelLeftClose className="lg-white h-[18px] w-[18px]" /> : <PanelLeftOpen className="lg-white h-[18px] w-[18px]" />}
-        </button>
+          <PanelLeft className="h-4 w-4" />
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon"
+          className="hidden h-7 w-7 lg:inline-flex"
+          onClick={onToggleSidebar}
+          aria-label="Toggle file explorer"
+        >
+          <PanelLeft className="h-4 w-4" />
+        </Button>
 
-        <Link
-          href="/"
-          className="flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-2.5 rounded-full pr-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60 lg:min-h-0 lg:min-w-0"
-          aria-label="AI Embedded Debugger Home"
-        >
-          <img
-            src="/brand/ai-embedded-debugger-logo.png"
-            alt=""
-            width={1536}
-            height={1024}
-            className="h-9 w-auto shrink-0 object-contain"
-          />
-          <span className="hidden text-[13px] font-semibold tracking-tight text-foreground md:inline">
-            AI Embedded Debugger
-          </span>
+        <Link href="/" className="flex shrink-0 items-center gap-2 pr-1" aria-label="EmbedIQ home">
+          <BrandLogo priority sizes="28px" className="h-6 w-6 object-contain" />
+          <span className="text-sm font-semibold tracking-tight">EmbedIQ</span>
+          <span className="hidden text-xs text-muted-foreground xl:inline">Embedded IDE</span>
         </Link>
-      </div>
 
-      {/* Center: project / session context */}
-      <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5">
-        {projects.length > 0 && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                className={`${PILL} max-w-[160px] sm:max-w-[240px]`}
-                aria-label={`Project: ${activeProject ? activeProject.name : "none selected"}. Change project`}
+        <Menubar className="h-8 min-w-0 border-0 bg-transparent p-0 shadow-none">
+          <MenubarMenu>
+            <MenubarTrigger className="h-7 px-2 text-xs">File</MenubarTrigger>
+            <MenubarContent>
+              <MenubarItem onSelect={() => onCreateProject?.()}>
+                <Plus />
+                New project
+              </MenubarItem>
+              <MenubarItem onSelect={onToggleSidebar}>Open file explorer</MenubarItem>
+              <MenubarItem disabled={!onUploadFile || isUploading} onSelect={openFilePicker}>
+                <Upload />
+                Upload source file
+              </MenubarItem>
+              <MenubarSeparator />
+              <MenubarItem disabled={!canSave || isSaving} onSelect={() => onSave?.()}>
+                <Save />
+                <span className="flex-1">{isSaving ? "Saving..." : "Save to project"}</span>
+                <span className="ml-4 font-mono text-[10px] text-muted-foreground">Ctrl+S</span>
+              </MenubarItem>
+              <MenubarItem disabled={!canSaveAs || isSaving} onSelect={() => onSaveAs?.()}>
+                <Save />
+                <span className="flex-1">Save As...</span>
+                <span className="ml-4 font-mono text-[10px] text-muted-foreground">Ctrl+Shift+S</span>
+              </MenubarItem>
+              <MenubarItem disabled={!canDownload} onSelect={() => onDownload?.()}>
+                <Download />
+                Download to computer
+              </MenubarItem>
+              <MenubarSeparator />
+              <MenubarItem disabled={!canRevert} onSelect={() => onRevert?.()}>
+                Revert to original
+              </MenubarItem>
+              <MenubarItem disabled={!canExportPatch} onSelect={() => onExportPatch?.()}>
+                Export patch
+              </MenubarItem>
+            </MenubarContent>
+          </MenubarMenu>
+          <MenubarMenu>
+            <MenubarTrigger className="h-7 px-2 text-xs">Edit</MenubarTrigger>
+            <MenubarContent>
+              <MenubarItem disabled={!canUndo} onSelect={() => onUndo?.()}>
+                Undo
+              </MenubarItem>
+              <MenubarItem disabled={!canRedo} onSelect={() => onRedo?.()}>
+                Redo
+              </MenubarItem>
+            </MenubarContent>
+          </MenubarMenu>
+          <MenubarMenu>
+            <MenubarTrigger className="h-7 px-2 text-xs">Sketch</MenubarTrigger>
+            <MenubarContent>
+              <MenubarItem
+                disabled={!canVerify || isVerifying}
+                onSelect={() => onVerify?.()}
+                title={verifyDisabledReason}
               >
-                <FolderOpen className="lg-green h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">{activeProject ? activeProject.name : "Select Project"}</span>
-                <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="center" sideOffset={8} className={`w-60 ${MENU_CONTENT}`}>
-              <DropdownMenuLabel className={MENU_LABEL}>Projects</DropdownMenuLabel>
-              {projects.map((p) => (
-                <DropdownMenuItem
-                  key={p.id}
-                  onClick={() => onSelectProject?.(p.id)}
-                  className={`${MENU_ITEM} flex items-center justify-between ${
-                    p.id === activeProject?.id ? "lg-chip-active font-medium" : "text-foreground/85"
-                  }`}
-                >
-                  <span className="truncate">{p.name}</span>
-                  {p.id === activeProject?.id && (
-                    <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[oklch(0.86_0.14_158)]" aria-label="active" />
-                  )}
-                </DropdownMenuItem>
-              ))}
-              {onCreateProject && (
-                <>
-                  <DropdownMenuSeparator className="my-1.5 bg-white/10" />
-                  <DropdownMenuItem onClick={onCreateProject} className={`${MENU_ITEM} flex items-center gap-2`}>
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>Create new project</span>
+                <Check />
+                {isVerifying ? "Verifying..." : "Verify"}
+              </MenubarItem>
+              <MenubarItem disabled>Upload firmware — not available</MenubarItem>
+            </MenubarContent>
+          </MenubarMenu>
+          <MenubarMenu>
+            <MenubarTrigger className="h-7 px-2 text-xs">Tools</MenubarTrigger>
+            <MenubarContent>
+              <MenubarItem
+                disabled={!canAnalyze || isAnalyzing}
+                onSelect={() => onAnalyze()}
+                title={analyzeDisabledReason}
+              >
+                Analyze with AI
+              </MenubarItem>
+              <MenubarItem disabled={!canPreviewFix} onSelect={() => onPreviewFix?.()}>
+                Preview fix
+              </MenubarItem>
+              <MenubarItem disabled={!canApplyFix} onSelect={() => onApplyFix?.()}>
+                Apply fix
+              </MenubarItem>
+              <MenubarSeparator />
+              <MenubarItem onSelect={() => onOpenSerialMonitor?.()}>
+                <Terminal />
+                Serial Monitor
+              </MenubarItem>
+              <MenubarItem onSelect={() => onToggleDiagnostics?.()}>
+                Toggle console
+              </MenubarItem>
+            </MenubarContent>
+          </MenubarMenu>
+          <MenubarMenu>
+            <MenubarTrigger className="h-7 px-2 text-xs">Help</MenubarTrigger>
+            <MenubarContent>
+              <MenubarItem onSelect={onOpenVoiceMode}>Voice mode</MenubarItem>
+              <MenubarItem disabled>
+                Firmware upload is not implemented
+              </MenubarItem>
+            </MenubarContent>
+          </MenubarMenu>
+        </Menubar>
+
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+          {projects.length > 0 ? (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="sm" className="h-7 max-w-[9rem] gap-1 px-2 text-xs">
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  <span className="truncate">{activeProject?.name ?? "Project"}</span>
+                  <ChevronDown className="h-3 w-3 text-muted-foreground" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-56">
+                <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                  Projects
+                </DropdownMenuLabel>
+                {projects.map((project) => (
+                  <DropdownMenuItem key={project.id} onClick={() => onSelectProject?.(project.id)}>
+                    <span className="truncate">{project.name}</span>
                   </DropdownMenuItem>
-                </>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
+                ))}
+                {activeProject && onDeleteProject && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={() => onDeleteProject(activeProject)}
+                      className="text-destructive focus:text-destructive"
+                    >
+                      <Trash2 className="mr-2 h-3.5 w-3.5" />
+                      <span className="truncate">Delete Project...</span>
+                    </DropdownMenuItem>
+                  </>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
 
-        {sessions.length > 0 && (
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                className={`${PILL} hidden max-w-[220px] font-normal text-muted-foreground hover:text-foreground md:inline-flex`}
-                aria-label={`Session: ${activeSession ? activeSession.title : "none"}. Change session`}
-              >
-                <History className="lg-white h-3.5 w-3.5 shrink-0" />
-                <span className="truncate">{activeSession ? activeSession.title : "No session"}</span>
-                <ChevronDown className="h-3 w-3 shrink-0 opacity-60" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" sideOffset={8} className={`w-68 ${MENU_CONTENT}`}>
-              <DropdownMenuLabel className={MENU_LABEL}>Debug sessions ({sessions.length})</DropdownMenuLabel>
-              {sessions.slice(0, 8).map((s) => (
-                <DropdownMenuItem
-                  key={s.id}
-                  onClick={() => onSelectSession?.(s.id)}
-                  className={`${MENU_ITEM} flex flex-col items-start gap-0.5 ${
-                    s.id === activeSessionId ? "lg-chip-active font-medium" : "text-foreground/85"
-                  }`}
-                >
-                  <span className="w-full truncate">{s.title}</span>
-                  <span className="font-mono text-[10px] text-muted-foreground">
-                    {new Date(s.created_at).toLocaleDateString()}
-                  </span>
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
-      </div>
+          {onCreateProject && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 gap-1 px-2 text-xs"
+              onClick={onCreateProject}
+              aria-label="New Project"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">New Project</span>
+            </Button>
+          )}
 
-      {/* Right: status, primary action, profile */}
-      <div className="flex shrink-0 items-center gap-2">
-        <span
-          className="lg-chip hidden h-8 items-center gap-2 rounded-full px-3 text-[11px] text-muted-foreground xl:inline-flex"
-          aria-live="polite"
-        >
-          <span className={`h-1.5 w-1.5 rounded-full ${status.dot}`} aria-hidden="true" />
-          {status.label}
-        </span>
+          {sessions.length > 0 && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="ghost" size="sm" className="hidden h-7 max-w-[8rem] gap-1 px-2 text-xs lg:inline-flex">
+                  <History className="h-3.5 w-3.5" />
+                  <span className="truncate">{activeSession?.title ?? "Sessions"}</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-64">
+                {sessions.slice(0, 8).map((session) => (
+                  <DropdownMenuItem key={session.id} onClick={() => onSelectSession?.(session.id)}>
+                    <span className="truncate">{session.title}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
 
-        <button
-          type="button"
-          className="lg-primary inline-flex h-11 items-center gap-1.5 rounded-full px-4 text-xs font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60 lg:h-8"
-          onClick={onAnalyze}
-          disabled={isAnalyzing || !canAnalyze}
-          title={!canAnalyze ? "Add source code, compiler output, or serial logs to analyze" : undefined}
-        >
-          {isAnalyzing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />}
-          <span className="hidden sm:inline">{isAnalyzing ? "Analyzing…" : "Analyze with AI"}</span>
-          <span className="sm:hidden">{isAnalyzing ? "…" : "Analyze"}</span>
-        </button>
-
-        <div className="flex h-11 w-11 items-center justify-center lg:h-8 lg:w-8">
+          <ThemeToggle />
           <UserButton
             appearance={{
               elements: {
-                avatarBox: "h-8 w-8 rounded-full ring-1 ring-white/20 shadow-[0_4px_12px_-4px_oklch(0_0_0/0.6)]",
+                avatarBox: "h-7 w-7 rounded-lg ring-1 ring-border",
               },
             }}
           />
         </div>
       </div>
+
+      <div className="flex h-11 min-w-0 items-center gap-1.5 border-t border-border/70 px-2">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className="inline-flex">
+              <Button
+                type="button"
+                variant="ghost"
+                className={solid}
+                disabled={!canVerify || isVerifying}
+                onClick={onVerify}
+                aria-label={canVerify ? "Verify code with compiler" : "Verify (unavailable)"}
+              >
+                {isVerifying ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Check className="h-3.5 w-3.5" />
+                )}
+                {isVerifying ? "Verifying..." : "Verify"}
+              </Button>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent>
+            {verifyDisabledReason || "Compile and verify active source code"}
+          </TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className="inline-flex">
+              <Button type="button" variant="ghost" className={gloss} disabled aria-label="Upload firmware (unavailable)">
+                <Upload className="h-3.5 w-3.5" />
+                Upload
+              </Button>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent>Upload unavailable — hardware flashing is not supported</TooltipContent>
+        </Tooltip>
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <span className="inline-flex">
+              <Button
+                type="button"
+                variant="ghost"
+                className={gloss}
+                disabled={!canSave || isSaving}
+                onClick={onSave}
+                aria-label="Save file to project"
+              >
+                {isSaving ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                {isSaving ? "Saving..." : "Save"}
+              </Button>
+            </span>
+          </TooltipTrigger>
+          <TooltipContent>Save editor changes to the active project</TooltipContent>
+        </Tooltip>
+
+        <span className="mx-1 hidden h-5 w-px bg-border sm:block" />
+
+        {onBoardChange && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="ghost" className={`${gloss} max-w-[14rem]`}>
+                <Cpu className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{boardLabel}</span>
+                <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-64">
+              <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                Selected board
+              </DropdownMenuLabel>
+              {BOARD_TYPES.map((board) => (
+                <DropdownMenuItem key={board.value} onClick={() => onBoardChange(board.value)}>
+                  <span className={board.value === selectedBoard ? "font-medium" : ""}>{board.label}</span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              type="button"
+              variant="ghost"
+              className={`${gloss} max-w-[10rem]`}
+              onClick={onOpenSerialMonitor}
+              aria-label={`Port ${port}`}
+            >
+              <span className="truncate">{port}</span>
+              <ChevronDown className="h-3 w-3 shrink-0 text-muted-foreground" />
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent>Open Serial Monitor to choose a real Web Serial port</TooltipContent>
+        </Tooltip>
+
+        <div className="ml-auto flex items-center gap-1.5">
+          {isUploading && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
+          {onToggleAiPanel && (
+            <Button
+              type="button"
+              variant="ghost"
+              className={gloss}
+              onClick={onToggleAiPanel}
+              aria-pressed={aiPanelOpen}
+              aria-label={aiPanelOpen ? "Collapse AI Diagnostics" : "Open AI Diagnostics"}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">
+                {aiPanelOpen ? "AI Diagnostics" : "Open AI Diagnostics"}
+              </span>
+            </Button>
+          )}
+          <Button type="button" variant="ghost" className={solid} onClick={onOpenSerialMonitor}>
+            <Terminal className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">Serial Monitor</span>
+          </Button>
+        </div>
+      </div>
+
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept=".c,.cpp,.h,.hpp,.cc,.cxx,.ino,.py,.log"
+        className="hidden"
+        aria-label="Upload source file"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file && onUploadFile) onUploadFile(file);
+          event.target.value = "";
+        }}
+      />
     </header>
   );
 }

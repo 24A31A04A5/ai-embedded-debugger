@@ -1,19 +1,19 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
-  AlertTriangle,
   Check,
   ChevronDown,
   ChevronUp,
-  CircleX,
+  Copy,
+  FileDown,
   FileTerminal,
-  Info,
   RotateCcw,
   Terminal,
-  Usb,
+  Wifi,
 } from "lucide-react";
 
+import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Tooltip,
@@ -21,239 +21,412 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import { CodeEditor } from "@/components/CodeEditor";
-
-export type BottomPanelTab = "problems" | "output" | "terminal" | "serial";
-
-export type Problem = {
-  severity: "error" | "warning" | "info";
-  message: string;
-  source: string;
-  file?: string | null;
-  line?: number | null;
-  column?: number | null;
-  location?: string | null;
-};
+import {
+  SerialMonitor,
+  type SerialLogSource,
+} from "@/components/serial/SerialMonitor";
+import type { VerifyDiagnostic } from "@/lib/api-client";
+import { parseBacktrace } from "@/lib/serial-service";
 
 interface DiagnosticTabsProps {
   compilerOutput: string;
   onCompilerChange: (v: string) => void;
+  verifyDiagnostics?: VerifyDiagnostic[];
+  verifySummary?: string | null;
   serialLogs: string;
   onSerialChange: (v: string) => void;
+  serialLogSources?: SerialLogSource[];
+  onSerialLogSourcesChange?: (sources: SerialLogSource[]) => void;
+  includeSerialLogsInAnalysis?: boolean;
+  onIncludeSerialLogsInAnalysisChange?: (include: boolean) => void;
   isCollapsed: boolean;
   onToggleCollapse: () => void;
-  activeTab?: BottomPanelTab;
-  onActiveTabChange?: (tab: BottomPanelTab) => void;
-  problems?: Problem[];
-  hasDiagnosis?: boolean;
-  onSelectProblem?: (problem: Problem) => void;
-  collapsible?: boolean;
+  activeTab?: DiagnosticTab;
+  onActiveTabChange?: (tab: DiagnosticTab) => void;
   className?: string;
 }
 
-const TRIGGER_CLASS =
-  "h-10 lg:h-7 shrink-0 gap-1.5 rounded-full border-0 bg-transparent px-3 text-[11px] font-medium text-muted-foreground shadow-none transition-colors hover:text-foreground data-[state=active]:border-0 data-[state=active]:bg-transparent data-[state=active]:text-foreground data-[state=active]:shadow-none";
-
-const ICON_BUTTON =
-  "lg-chip flex h-10 w-10 lg:h-7 lg:w-7 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60";
-
-function CountBadge({ count, tone = "neutral" }: { count: number; tone?: "neutral" | "error" }) {
-  if (count <= 0) return null;
-  return (
-    <span
-      className={`ml-1.5 rounded-full px-1.5 text-[10px] font-mono leading-4 ${
-        tone === "error" ? "bg-[var(--color-error-red)]/20 text-[var(--color-error-red)]" : "bg-white/10 text-muted-foreground"
-      }`}
-    >
-      {count}
-    </span>
-  );
-}
-
-function ProblemIcon({ severity }: { severity: Problem["severity"] }) {
-  if (severity === "error") return <CircleX className="h-3.5 w-3.5 shrink-0 text-[var(--color-error-red)]" />;
-  if (severity === "warning") return <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[var(--color-warning-amber)]" />;
-  return <Info className="h-3.5 w-3.5 shrink-0 text-[var(--color-info-blue)]" />;
-}
+export type DiagnosticTab = "compiler" | "serial" | "monitor";
 
 export function DiagnosticTabs({
   compilerOutput,
   onCompilerChange,
+  verifyDiagnostics = [],
+  verifySummary = null,
   serialLogs,
   onSerialChange,
+  serialLogSources = [],
+  onSerialLogSourcesChange,
+  includeSerialLogsInAnalysis = false,
+  onIncludeSerialLogsInAnalysisChange,
   isCollapsed,
   onToggleCollapse,
-  activeTab: controlledTab,
+  activeTab: controlledActiveTab,
   onActiveTabChange,
-  problems = [],
-  hasDiagnosis = false,
-  onSelectProblem,
-  collapsible = true,
   className = "",
 }: DiagnosticTabsProps) {
-  const [uncontrolledTab, setUncontrolledTab] = useState<BottomPanelTab>("output");
-  const activeTab = controlledTab ?? uncontrolledTab;
+  const [uncontrolledActiveTab, setUncontrolledActiveTab] =
+    useState<DiagnosticTab>("compiler");
+  const activeTab = controlledActiveTab ?? uncontrolledActiveTab;
   const [cleared, setCleared] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
 
   const compilerLines = compilerOutput ? compilerOutput.split("\n").length : 0;
   const serialLines = serialLogs ? serialLogs.split("\n").length : 0;
-  const errorCount = problems.filter((p) => p.severity === "error").length;
-
-  const setTab = (tab: BottomPanelTab) => {
-    setUncontrolledTab(tab);
-    onActiveTabChange?.(tab);
-  };
-  const expandOnClick = () => {
-    if (isCollapsed) onToggleCollapse();
-  };
-
-  const clearable = activeTab === "output" ? !!compilerOutput : activeTab === "serial" ? !!serialLogs : false;
+  const backtrace = useMemo(() => parseBacktrace(serialLogs), [serialLogs]);
+  const sourceLabels = serialLogSources.length
+    ? serialLogSources.map((source) => {
+        if (source === "simulator") return "Simulator";
+        if (source === "physical") return "Physical Web Serial";
+        return "Imported / unknown";
+      })
+    : serialLogs
+      ? ["Origin not recorded"]
+      : [];
 
   const handleClearCurrent = () => {
-    if (activeTab === "output") onCompilerChange("");
-    else if (activeTab === "serial") onSerialChange("");
+    if (activeTab === "compiler") {
+      onCompilerChange("");
+    } else {
+      onSerialChange("");
+      onSerialLogSourcesChange?.([]);
+    }
     setCleared(true);
     setTimeout(() => setCleared(false), 1500);
   };
 
+  const handleSerialEditorChange = (value: string) => {
+    onSerialChange(value);
+    onSerialLogSourcesChange?.(value ? ["imported"] : []);
+  };
+
+  const handleSerialMonitorChange = (value: string) => {
+    onSerialChange(value);
+    if (!value) onSerialLogSourcesChange?.([]);
+  };
+
+  const handleCopySerialLogs = async () => {
+    try {
+      await navigator.clipboard.writeText(serialLogs);
+      setCopied(true);
+      setCopyError(null);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch (error) {
+      console.error("Failed to copy serial logs", error);
+      setCopyError("Could not copy serial logs.");
+    }
+  };
+
+  const handleSaveSerialLogs = () => {
+    const blob = new Blob([serialLogs], { type: "text/plain" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `serial-logs-${new Date().toISOString().split("T")[0]}.txt`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    document.body.removeChild(anchor);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleTabChange = (value: string) => {
+    if (value !== "compiler" && value !== "serial" && value !== "monitor") return;
+    setUncontrolledActiveTab(value);
+    onActiveTabChange?.(value);
+  };
+
+  const hasCurrentContent =
+    activeTab === "compiler"
+      ? Boolean(compilerOutput)
+      : Boolean(serialLogs);
+
   return (
-    <section
-      aria-label="Diagnostics panel"
-      className={`flex flex-col overflow-hidden ${className}`}
-    >
+    <div id="workspace-diagnostics" className={`flex min-h-0 flex-col bg-background border-t border-border/60 overflow-hidden transition-all duration-200 ${className}`}>
       <Tabs
         value={activeTab}
-        onValueChange={(v) => setTab(v as BottomPanelTab)}
-        className="flex h-full flex-1 flex-col overflow-hidden"
+        onValueChange={handleTabChange}
+        className="flex h-full min-h-0 flex-1 flex-col overflow-hidden"
       >
-        <div className="flex h-14 lg:h-12 shrink-0 items-center justify-between gap-2 px-2">
-          <TabsList className="lg-segmented h-auto min-w-0 justify-start gap-0.5 overflow-x-auto border-0 backdrop-blur-none [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            <TabsTrigger value="problems" className={TRIGGER_CLASS} onClick={expandOnClick}>
-              <CircleX className="lg-red h-3.5 w-3.5" />
-              Problems
-              <CountBadge count={problems.length} tone={errorCount > 0 ? "error" : "neutral"} />
-            </TabsTrigger>
-            <TabsTrigger value="output" className={TRIGGER_CLASS} onClick={expandOnClick}>
-              <FileTerminal className="lg-white h-3.5 w-3.5" />
-              Output
-              <CountBadge count={compilerLines} />
-            </TabsTrigger>
-            <TabsTrigger value="terminal" className={TRIGGER_CLASS} onClick={expandOnClick}>
-              <Terminal className="lg-green h-3.5 w-3.5" />
-              Terminal
-            </TabsTrigger>
-            <TabsTrigger value="serial" className={TRIGGER_CLASS} onClick={expandOnClick}>
-              <Usb className="lg-green h-3.5 w-3.5" />
-              Serial / UART
-              <CountBadge count={serialLines} />
-            </TabsTrigger>
-          </TabsList>
+        {/* Diagnostic Bar Header */}
+        <div className="flex items-center justify-between px-3 py-1.5 bg-muted/40 border-b border-border/50 shrink-0">
+          <div className="flex items-center gap-2">
+            <TabsList className="h-7 bg-muted p-0.5 border border-border/60 rounded-md">
+              <TabsTrigger
+                value="compiler"
+                aria-label="Compiler output"
+                className="h-6 px-2.5 text-xs gap-1.5 data-[state=active]:bg-accent/15 data-[state=active]:text-foreground data-[state=active]:border-accent/30 font-medium transition-all duration-150"
+              >
+                <FileTerminal className="h-3 w-3" />
+                <span className="hidden sm:inline">Console</span>
+                {compilerLines > 0 && (
+                  <span className="ml-1 rounded bg-accent/60 px-1 text-[9px] font-mono text-muted-foreground">
+                    {compilerLines}
+                  </span>
+                )}
+              </TabsTrigger>
 
-          <div className="flex shrink-0 items-center gap-1">
-            {!isCollapsed && clearable && (
+              <TabsTrigger
+                value="serial"
+                aria-label="Serial and UART logs"
+                className="h-6 px-2.5 text-xs gap-1.5 data-[state=active]:bg-accent/15 data-[state=active]:text-foreground data-[state=active]:border-accent/30 font-medium transition-all duration-150"
+              >
+                <Terminal className="h-3 w-3" />
+                <span className="hidden sm:inline">Logs</span>
+                {serialLines > 0 && (
+                  <span className="ml-1 rounded bg-accent/60 px-1 text-[9px] font-mono text-muted-foreground">
+                    {serialLines}
+                  </span>
+                )}
+              </TabsTrigger>
+
+              <TabsTrigger
+                value="monitor"
+                aria-label="Live serial monitor"
+                className="h-6 px-2.5 text-xs gap-1.5 data-[state=active]:bg-accent/15 data-[state=active]:text-foreground data-[state=active]:border-accent/30 font-medium transition-all duration-150"
+              >
+                <Wifi className="h-3 w-3" />
+                <span className="hidden sm:inline">Serial Monitor</span>
+              </TabsTrigger>
+            </TabsList>
+            {sourceLabels.length > 0 && (
+              <span
+                aria-label="Serial log sources"
+                className="max-w-24 truncate text-[10px] text-muted-foreground sm:max-w-56"
+              >
+                Sources: {sourceLabels.join(", ")}
+              </span>
+            )}
+          </div>
+
+          {/* Actions & Collapse/Expand Toggle */}
+          <div className="flex items-center gap-1.5">
+            {activeTab === "serial" && serialLogs && (
+              <>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={copied ? "Serial logs copied" : "Copy serial logs"}
+                      className="h-6 px-2 text-[11px]"
+                      onClick={handleCopySerialLogs}
+                    >
+                      <Copy className="h-3 w-3" />
+                      <span className="hidden sm:inline">{copied ? "Copied" : "Copy"}</span>
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">Copy captured serial logs</TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label="Save serial logs"
+                      className="h-6 px-2 text-[11px]"
+                      onClick={handleSaveSerialLogs}
+                    >
+                      <FileDown className="h-3 w-3" />
+                      <span className="hidden sm:inline">Save</span>
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent side="bottom">Export captured serial logs</TooltipContent>
+                </Tooltip>
+              </>
+            )}
+            {serialLogs && (
+              <label className="flex items-center gap-1 whitespace-nowrap text-[10px] text-muted-foreground">
+                <input
+                  type="checkbox"
+                  aria-label="Include serial logs in AI analysis"
+                  checked={includeSerialLogsInAnalysis}
+                  onChange={(event) =>
+                    onIncludeSerialLogsInAnalysisChange?.(event.target.checked)
+                  }
+                />
+                <span className="hidden sm:inline">Use logs in Analyze</span>
+              </label>
+            )}
+            {copyError && (
+              <span role="alert" className="text-[10px] text-destructive">
+                {copyError}
+              </span>
+            )}
+            {!isCollapsed && hasCurrentContent && (
               <Tooltip>
                 <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={handleClearCurrent}
-                    aria-label={`Clear ${activeTab === "output" ? "compiler output" : "serial logs"}`}
-                    className={`${ICON_BUTTON} ${
-                      cleared ? "text-[var(--color-warning-amber)]" : "text-muted-foreground hover:text-[var(--color-error-red)]"
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className={`h-6 px-2 text-[11px] gap-1 rounded transition-all duration-150 active:scale-95 ${
+                      cleared
+                        ? "text-success bg-success/20"
+                        : "text-muted-foreground hover:text-destructive hover:bg-accent/60"
                     }`}
+                    onClick={handleClearCurrent}
+                    aria-label="Clear active log panel"
                   >
-                    {cleared ? <Check className="h-3.5 w-3.5" /> : <RotateCcw className="h-3.5 w-3.5" />}
-                  </button>
+                    {cleared ? (
+                      <>
+                        <Check className="h-3 w-3" />
+                        <span className="hidden sm:inline font-medium">Cleared</span>
+                      </>
+                    ) : (
+                      <>
+                        <RotateCcw className="h-3 w-3" />
+                        <span className="hidden sm:inline">Clear</span>
+                      </>
+                    )}
+                  </Button>
                 </TooltipTrigger>
-                <TooltipContent side="top">
-                  {cleared ? "Cleared" : `Clear ${activeTab === "output" ? "compiler output" : "serial logs"}`}
+                <TooltipContent side="bottom">
+                  {cleared ? "Cleared!" : `Clear ${activeTab === "compiler" ? "compiler output" : "serial logs"}`}
                 </TooltipContent>
               </Tooltip>
             )}
 
-            {collapsible && (
-              <Tooltip>
-                <TooltipTrigger asChild>
-                  <button
-                    type="button"
-                    onClick={onToggleCollapse}
-                    aria-label={isCollapsed ? "Expand diagnostics panel" : "Collapse diagnostics panel"}
-                    aria-expanded={!isCollapsed}
-                    className={`${ICON_BUTTON} text-muted-foreground hover:text-foreground`}
-                  >
-                    {isCollapsed ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-                  </button>
-                </TooltipTrigger>
-                <TooltipContent side="top">{isCollapsed ? "Expand panel" : "Collapse panel"}</TooltipContent>
-              </Tooltip>
-            )}
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  className="h-6 w-6 text-muted-foreground hover:text-foreground hover:bg-accent/60 rounded transition-all duration-150 active:scale-95"
+                  onClick={onToggleCollapse}
+                  aria-label={isCollapsed ? "Expand diagnostic drawer" : "Collapse diagnostic drawer"}
+                >
+                  {isCollapsed ? (
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  ) : (
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  )}
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">
+                {isCollapsed ? "Expand diagnostic drawer" : "Collapse diagnostic drawer"}
+              </TooltipContent>
+            </Tooltip>
           </div>
         </div>
 
-        {!isCollapsed && (
-          <div className="lg-well relative mx-2 mb-2 flex min-h-0 flex-1 overflow-hidden">
-            <TabsContent value="problems" className="ide-scroll m-0 flex-1 overflow-y-auto data-[state=inactive]:hidden">
-              {problems.length === 0 ? (
-                <p className="px-4 py-3 text-xs text-muted-foreground">
-                  {hasDiagnosis
-                    ? "No problems were reported by the last analysis."
-                    : "No problems detected yet. Run Analyze with AI to parse compiler diagnostics and code issues."}
-                </p>
-              ) : (
-                <ul className="space-y-0.5 p-1.5 font-mono text-xs" aria-label="Problems">
-                  {problems.map((p, idx) => {
-                    const where = p.file || p.location;
-                    const pos = typeof p.line === "number" ? `[Ln ${p.line}${p.column ? `, Col ${p.column}` : ""}]` : "";
-                    const clickable = Boolean(onSelectProblem && typeof p.line === "number");
-                    return (
-                      <li key={idx}>
-                        <button
-                          type="button"
-                          disabled={!clickable}
-                          onClick={() => clickable && onSelectProblem?.(p)}
-                          className="flex w-full items-start gap-2 rounded-lg px-2.5 py-2 lg:py-1.5 text-left min-h-11 lg:min-h-0 transition-colors enabled:hover:bg-white/[0.06] focus-visible:outline-none focus-visible:bg-ide-selected disabled:cursor-default"
+        {/* Tab Contents (only when expanded) */}
+        <div className={`relative flex min-h-0 flex-1 overflow-hidden bg-background ${isCollapsed ? "hidden" : ""}`}>
+            <TabsContent value="compiler" className="m-0 h-full min-h-0 flex-1 overflow-hidden data-[state=inactive]:hidden">
+              <div className="flex h-full min-h-0 flex-col md:flex-row">
+                <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
+                  <CodeEditor
+                    value={compilerOutput}
+                    onChange={onCompilerChange}
+                    language="bash"
+                    placeholder="Run Verify or paste GCC / Clang / arduino-cli compiler diagnostics, build errors, or linker outputs here…"
+                  />
+                </div>
+                {(verifySummary || verifyDiagnostics.length > 0) && (
+                  <aside
+                    aria-label="Compiler diagnostics"
+                    className="max-h-40 shrink-0 overflow-y-auto border-t border-border/60 bg-muted/30 p-3 md:h-full md:max-h-none md:w-80 md:border-l md:border-t-0"
+                  >
+                    {verifySummary && (
+                      <div className="mb-2 text-xs font-medium text-foreground">
+                        {verifySummary}
+                      </div>
+                    )}
+                    {verifyDiagnostics.length > 0 ? (
+                      <ul className="space-y-1.5">
+                        {verifyDiagnostics.map((diag, idx) => (
+                          <li
+                            key={`${diag.file}-${diag.line ?? "x"}-${diag.column ?? "y"}-${idx}`}
+                            className="rounded border border-border/60 bg-background/80 p-2 text-[11px]"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={`font-mono text-[10px] uppercase tracking-wider ${
+                                  diag.severity === "error"
+                                    ? "font-semibold text-destructive"
+                                    : diag.severity === "warning"
+                                      ? "font-semibold text-foreground"
+                                      : "text-muted-foreground"
+                                }`}
+                              >
+                                {diag.severity}
+                              </span>
+                              <span className="truncate font-mono text-[10px] text-muted-foreground">
+                                {diag.file}
+                                {diag.line !== null ? `:${diag.line}` : ""}
+                                {diag.column !== null ? `:${diag.column}` : ""}
+                              </span>
+                            </div>
+                            <p className="mt-1 break-words text-foreground/90">
+                              {diag.message}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-[11px] text-muted-foreground">
+                        No compiler errors or warnings reported.
+                      </p>
+                    )}
+                  </aside>
+                )}
+              </div>
+            </TabsContent>
+
+            <TabsContent value="serial" className="m-0 h-full min-h-0 flex-1 overflow-hidden data-[state=inactive]:hidden">
+              <div className="flex h-full min-h-0 flex-col md:flex-row">
+                <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
+                  <CodeEditor
+                    value={serialLogs}
+                    onChange={handleSerialEditorChange}
+                    language="bash"
+                    placeholder="Paste Serial Monitor traces, UART console logs, panic dumps, or FreeRTOS assertion logs here…"
+                  />
+                </div>
+                {backtrace && (
+                  <aside className="max-h-36 shrink-0 overflow-y-auto border-t border-border/60 bg-muted/30 p-3 md:h-full md:max-h-none md:w-64 md:border-l md:border-t-0">
+                    <h3 className="mb-2 text-xs font-medium text-foreground">
+                      ESP32 backtrace
+                      <span className="ml-2 font-mono text-muted-foreground">
+                        {backtrace.frames.length} frames
+                      </span>
+                    </h3>
+                    <ol className="space-y-1.5">
+                      {backtrace.frames.map((frame, index) => (
+                        <li
+                          key={`${frame.offset}-${frame.module}-${index}`}
+                          className="flex min-w-0 items-start gap-2 text-[11px]"
                         >
-                          <ProblemIcon severity={p.severity} />
-                          <span className="min-w-0 flex-1 text-foreground/90 [overflow-wrap:anywhere]">{p.message}</span>
-                          <span className="shrink-0 text-muted-foreground/70">
-                            {p.source}
-                            {where ? ` · ${where}` : ""} {pos}
+                          <span className="w-5 shrink-0 text-right font-mono text-muted-foreground">
+                            {index + 1}
                           </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
+                          <code className="min-w-0 break-all font-mono text-foreground/80">
+                            {frame.offset !== undefined &&
+                              `0x${frame.offset.toString(16)}`}
+                            {frame.module && ` → ${frame.module}`}
+                          </code>
+                        </li>
+                      ))}
+                    </ol>
+                  </aside>
+                )}
+              </div>
             </TabsContent>
 
-            <TabsContent value="output" className="m-0 flex flex-1 overflow-hidden data-[state=inactive]:hidden">
-              <CodeEditor
-                value={compilerOutput}
-                onChange={onCompilerChange}
-                language="plaintext"
-                ariaLabel="Compiler output"
-                placeholder="Paste GCC / Clang / ARM-GCC compiler diagnostics, build errors, or linker output here…"
-              />
-            </TabsContent>
-
-            <TabsContent value="terminal" className="m-0 flex-1 overflow-y-auto data-[state=inactive]:hidden">
-              <p className="px-4 py-3 font-mono text-xs text-muted-foreground">
-                No terminal is attached — this web workspace does not run a shell. Paste build output into OUTPUT
-                and device logs into SERIAL / UART.
-              </p>
-            </TabsContent>
-
-            <TabsContent value="serial" className="m-0 flex flex-1 overflow-hidden data-[state=inactive]:hidden">
-              <CodeEditor
+            <TabsContent value="monitor" forceMount className="m-0 h-full min-h-0 flex-1 overflow-hidden data-[state=inactive]:hidden">
+              <SerialMonitor
                 value={serialLogs}
-                onChange={onSerialChange}
-                language="plaintext"
-                ariaLabel="Serial / UART logs"
-                placeholder="Paste Serial Monitor traces, UART console logs, panic dumps, or FreeRTOS assertion logs here…"
+                onChange={handleSerialMonitorChange}
+                onDataSource={(source) => {
+                  if (serialLogSources.includes(source)) return;
+                  onSerialLogSourcesChange?.([...serialLogSources, source]);
+                }}
+                deviceType="esp32"
+                crashScenario="none"
+                className="h-full"
               />
             </TabsContent>
-          </div>
-        )}
+        </div>
       </Tabs>
-    </section>
+    </div>
   );
 }

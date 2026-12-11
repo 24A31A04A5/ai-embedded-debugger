@@ -17,6 +17,8 @@ from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
+from fastapi.testclient import TestClient
+from google import genai
 
 from app.ai.gemini import SYSTEM_INSTRUCTION, analyze_debugging_context
 from app.core.auth import get_current_user
@@ -35,8 +37,6 @@ from app.schemas.debug import (
     DocumentCitation,
     LikelyCause,
 )
-from fastapi.testclient import TestClient
-
 
 # ─────────────────────────────────────────────
 # Shared test fixtures
@@ -85,7 +85,10 @@ def _fake_gemini_client(response_obj: DebugResponse) -> MagicMock:
 # ─────────────────────────────────────────────
 
 BUFFER_OVERFLOW_RESPONSE = DebugResponse(
-    problem_observed="Buffer overflow in uart_read_line(): dst is 16 bytes but up to 64 bytes may be written via strcpy.",
+    problem_observed=(
+        "Buffer overflow in uart_read_line(): dst is 16 bytes but up to 64 bytes "
+        "may be written via strcpy."
+    ),
     evidence_used=[
         "char dst[16];",
         "strcpy(dst, src);  // src is char src[64]",
@@ -106,7 +109,10 @@ BUFFER_OVERFLOW_RESPONSE = DebugResponse(
             kind="buffer_overflow",
             severity="critical",
             confirmed=True,
-            description="strcpy(dst, src) copies up to 64 bytes into a 16-byte buffer — classic stack smash.",
+            description=(
+                "strcpy(dst, src) copies up to 64 bytes into a 16-byte buffer — classic "
+                "stack smash."
+            ),
             location="uart_read_line()",
             evidence="char dst[16]; strcpy(dst, src);",
             suggestion="strncpy(dst, src, sizeof(dst) - 1); dst[sizeof(dst) - 1] = '\\0';",
@@ -145,7 +151,10 @@ NULL_POINTER_RESPONSE = DebugResponse(
 
 MINIMAL_CLEAN_RESPONSE = DebugResponse(
     problem_observed="No definitive firmware bug detected from the provided snippet.",
-    evidence_used=["Code appears structurally correct.", "No compiler errors or runtime logs provided."],
+    evidence_used=[
+        "Code appears structurally correct.",
+        "No compiler errors or runtime logs provided.",
+    ],
     likely_causes=[
         LikelyCause(
             cause="Insufficient context to determine root cause",
@@ -166,7 +175,9 @@ MINIMAL_CLEAN_RESPONSE = DebugResponse(
 )
 
 GROUNDED_WITH_CODE_ISSUES_RESPONSE = DebugResponse(
-    problem_observed="I2C init may fail silently due to unchecked HAL return code; GPIO clock is not enabled.",
+    problem_observed=(
+        "I2C init may fail silently due to unchecked HAL return code; GPIO clock is not enabled."
+    ),
     evidence_used=[
         "HAL_I2C_Init(&hi2c1); // return value ignored",
         "Datasheet p.12: RCC_APB1ENR bit 21 must be set before I2C peripheral use",
@@ -180,7 +191,9 @@ GROUNDED_WITH_CODE_ISSUES_RESPONSE = DebugResponse(
         "if (HAL_I2C_Init(&hi2c1) != HAL_OK) { Error_Handler(); }",
     ],
     proposed_fix="Enable RCC clock and check HAL return codes.",
-    corrected_code="__HAL_RCC_I2C1_CLK_ENABLE();\nif (HAL_I2C_Init(&hi2c1) != HAL_OK) { Error_Handler(); }",
+    corrected_code=(
+        "__HAL_RCC_I2C1_CLK_ENABLE();\nif (HAL_I2C_Init(&hi2c1) != HAL_OK) { Error_Handler(); }"
+    ),
     risks_limitations=None,
     follow_up_required=None,
     datasheet_citations=[
@@ -190,10 +203,15 @@ GROUNDED_WITH_CODE_ISSUES_RESPONSE = DebugResponse(
             document_name="stm32f4_ref.pdf",
             page_number=12,
             relevant_snippet="RCC_APB1ENR bit 21 enables I2C1 peripheral clock.",
-            relevance_explanation="Clock must be enabled before I2C peripheral registers are accessed.",
+            relevance_explanation=(
+                "Clock must be enabled before I2C peripheral registers are accessed."
+            ),
         )
     ],
-    grounded_summary="STM32F4 I2C1 requires RCC_APB1ENR bit 21 set (RCC I2C1EN) before any peripheral register access.",
+    grounded_summary=(
+        "STM32F4 I2C1 requires RCC_APB1ENR bit 21 set (RCC I2C1EN) before any "
+        "peripheral register access."
+    ),
     code_issues=[
         CodeIssue(
             kind="resource_misuse",
@@ -227,10 +245,7 @@ class TestNormalCodeAnalysis:
         ctx = AssembledDebugContext(
             project=ProjectContext(project_id=uuid.uuid4(), project_name="ESP32 Blinky"),
             firmware_code=(
-                "void uart_read_line(char *src) {\n"
-                "  char dst[16];\n"
-                "  strcpy(dst, src);\n"
-                "}"
+                "void uart_read_line(char *src) {\n  char dst[16];\n  strcpy(dst, src);\n}"
             ),
             compiler_output="warning: __builtin___strcpy_chk overflow",
         )
@@ -267,6 +282,10 @@ class TestNormalCodeAnalysis:
         call_kwargs = mock_client.models.generate_content.call_args[1]
         assert "void loop()" in call_kwargs["contents"]
         assert "<firmware_code>" in call_kwargs["contents"]
+        from app.core.config import get_settings
+
+        assert call_kwargs["model"] == get_settings().gemini_model
+        mock_client.close.assert_called_once()
 
 
 # ─────────────────────────────────────────────
@@ -297,10 +316,22 @@ class TestClearBugDetection:
     def test_logic_error_kind_schema_is_valid(self) -> None:
         """Validate CodeIssue accepts all defined kind literals."""
         for kind in [
-            "syntax_error", "compile_error", "null_pointer", "dangling_pointer",
-            "pointer_misuse", "buffer_overflow", "out_of_bounds", "uninitialized_variable",
-            "incorrect_type", "incorrect_cast", "memory_leak", "resource_misuse",
-            "logic_error", "control_flow", "peripheral_register", "other",
+            "syntax_error",
+            "compile_error",
+            "null_pointer",
+            "dangling_pointer",
+            "pointer_misuse",
+            "buffer_overflow",
+            "out_of_bounds",
+            "uninitialized_variable",
+            "incorrect_type",
+            "incorrect_cast",
+            "memory_leak",
+            "resource_misuse",
+            "logic_error",
+            "control_flow",
+            "peripheral_register",
+            "other",
         ]:
             issue = CodeIssue(
                 kind=kind,  # type: ignore[arg-type]
@@ -384,7 +415,6 @@ class TestInsufficientEvidence:
         # The model should populate follow_up_required asking for more context
         assert result.follow_up_required is not None
         assert len(result.follow_up_required.strip()) > 0
-
 
     def test_response_is_valid_when_code_issues_is_none(self) -> None:
         """DebugResponse must be valid with code_issues=None (optional field)."""
@@ -557,6 +587,7 @@ class TestExistingDebugBehaviorPreserved:
     def test_existing_required_fields_not_removed(self) -> None:
         """Verify DebugResponse still requires problem_observed, likely_causes, etc."""
         import pydantic
+
         with pytest.raises(pydantic.ValidationError):
             DebugResponse()  # type: ignore[call-arg]
 

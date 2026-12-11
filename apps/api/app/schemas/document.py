@@ -6,7 +6,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-
 ExtractionStatus = Literal["pending", "processing", "ready", "failed"]
 
 
@@ -98,7 +97,10 @@ class DocumentSearchRequest(BaseModel):
     content_type: str | None = Field(
         default=None,
         max_length=64,
-        description="Optional content type filter ('register_description', 'table_or_specification', 'pin_configuration', 'text')",
+        description=(
+            "Optional content type filter ('register_description', "
+            "'table_or_specification', 'pin_configuration', 'text')"
+        ),
     )
     page_number: int | None = Field(
         default=None,
@@ -117,8 +119,6 @@ class DocumentSearchRequest(BaseModel):
         default=None,
         description="Optional filter for chunks containing pinout configurations",
     )
-
-
 
 
 class DocumentSearchResultItem(BaseModel):

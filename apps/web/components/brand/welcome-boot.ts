@@ -3,23 +3,14 @@
  *   "pending"      — this tab has seen a signed-out state; play on next sign-in.
  *   "play:<epoch>" — playing since <epoch> ms; lets a full-page post-auth
  *                    redirect resume mid-animation instead of restarting.
- * The key is removed once the animation finishes, so refreshes never replay it.
  */
 export const WELCOME_STORAGE_KEY = "aed:welcome";
 export const WELCOME_PENDING = "pending";
 export const WELCOME_PLAY_PREFIX = "play:";
-
-/** Must match the `.welcome-overlay` exit timing in globals.css. */
 export const WELCOME_TOTAL_MS = 3500;
-
 export const WELCOME_ATTR = "data-welcome";
 export const WELCOME_ELAPSED_VAR = "--welcome-elapsed";
 
-/**
- * Runs before first paint so the overlay covers the destination page the
- * instant it loads, instead of waiting for Clerk to hydrate. Signed-in state
- * is read from Clerk's non-sensitive `__client_uat` cookie (0 when signed out).
- */
 export const welcomeBootScript = `(function(){try{
 var K=${JSON.stringify(WELCOME_STORAGE_KEY)},T=${WELCOME_TOTAL_MS},s=window.sessionStorage,v=s.getItem(K);
 if(!v)return;

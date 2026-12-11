@@ -59,14 +59,13 @@ class LocalStorageService(BaseStorageService):
         # Enforce that target_path is strictly inside base_resolved and not the root itself
         try:
             target_path.relative_to(base_resolved)
-        except ValueError:
-            raise ValueError(f"Invalid storage key path traversal: {storage_key}")
+        except ValueError as err:
+            raise ValueError(f"Invalid storage key path traversal: {storage_key}") from err
 
         if target_path == base_resolved:
             raise ValueError(f"Invalid storage key path traversal: {storage_key}")
 
         return target_path
-
 
     def upload_file(
         self, storage_key: str, data: bytes, content_type: str = "application/octet-stream"
@@ -146,9 +145,27 @@ class S3StorageService(BaseStorageService):
             return None
 
 
+class StorageConfigurationError(RuntimeError):
+    """Raised when object storage configuration is incomplete or invalid."""
+
+
 def get_storage_service() -> BaseStorageService:
     """Factory function returning the configured storage backend service."""
     settings = get_settings()
-    if settings.storage_backend.lower() == "s3" and settings.s3_access_key_id:
+    backend = settings.storage_backend.strip().lower()
+    if backend == "s3":
+        if (
+            not settings.s3_access_key_id.strip()
+            or not settings.s3_secret_access_key.strip()
+            or not settings.s3_bucket_name.strip()
+        ):
+            raise StorageConfigurationError(
+                "STORAGE_BACKEND=s3 requires S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, and "
+                "S3_BUCKET_NAME; refusing to fall back to local storage."
+            )
         return S3StorageService()
-    return LocalStorageService()
+    if backend == "local":
+        return LocalStorageService()
+    raise StorageConfigurationError(
+        f"Unsupported STORAGE_BACKEND '{settings.storage_backend}'. Expected 'local' or 's3'."
+    )

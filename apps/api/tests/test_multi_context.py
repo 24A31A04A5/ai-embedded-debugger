@@ -3,7 +3,8 @@
 Covers:
 1. Code + compiler + serial logs together
 2. Code + compiler + RAG together
-3. All available context sources together (code, compiler, logs, files, session history, RAG, project)
+3. All available context sources together
+   (code, compiler, logs, files, session history, RAG, project)
 4. Missing / partial context handled gracefully
 5. Context size / truncation behavior and budget limits
 6. Previous session context integration
@@ -29,7 +30,6 @@ from app.main import app
 from app.models.debug_message import DebugMessage
 from app.models.debug_session import DebugSession
 from app.models.project import Project
-from app.models.project_file import ProjectFile
 from app.models.user import User
 from app.schemas.context import (
     AssembledDebugContext,
@@ -46,10 +46,7 @@ from app.schemas.debug import (
     LikelyCause,
     SerialLogEvent,
 )
-from app.schemas.document import DocumentSearchResultItem
 from app.services.context_assembly import ContextAssemblyService
-from app.services.retrieval import DocumentRetrievalService
-
 
 # ─────────────────────────────────────────────
 # Shared test fixtures
@@ -114,24 +111,38 @@ def _fake_gemini_client(response_obj: DebugResponse) -> MagicMock:
 
 
 ALL_CONTEXT_RESPONSE = DebugResponse(
-    problem_observed="I2C sensor communication failure: bus timeout in driver caused by missing external pull-up resistors and uninitialized driver return code.",
-    root_cause_summary="Missing 4.7kΩ pull-up resistors on GPIO21/22 and unchecked error return from i2c_driver_install.",
+    problem_observed=(
+        "I2C sensor communication failure: bus timeout in driver caused by missing "
+        "external pull-up resistors and uninitialized driver return code."
+    ),
+    root_cause_summary=(
+        "Missing 4.7kΩ pull-up resistors on GPIO21/22 and unchecked error return "
+        "from i2c_driver_install."
+    ),
     confidence_level="high",
     evidence_used=[
-        "[Code] main.c:35: esp_err_t err = i2c_driver_install(I2C_NUM_0, I2C_MODE_MASTER, 0, 0, 0);",
+        "[Code] main.c:35: esp_err_t err = i2c_driver_install(I2C_NUM_0, I2C_MODE_MASTER, 0, 0, "
+        "0);",
         "[Compiler] main.c:35: warning: unused variable 'err' [-Wunused-variable]",
         "[Serial Log] [00:00:03.450] E (3450) bme280: i2c_master_write returned ESP_ERR_TIMEOUT",
         "[Uploaded File] include/bme280.h: #define BME280_I2C_ADDR 0x76",
         "[Prior Session] USER: Why is my sensor returning 0xFF?",
-        "[Datasheet] ESP32 TRM p.45: GPIO21 (SDA) and GPIO22 (SCL) require external 4.7kΩ pull-up resistors.",
+        "[Datasheet] ESP32 TRM p.45: GPIO21 (SDA) and GPIO22 (SCL) require external 4.7kΩ "
+        "pull-up resistors.",
     ],
     likely_causes=[
         LikelyCause(
-            cause="Open-drain GPIO21/22 pins lack external 4.7kΩ pull-up resistors (confirmed by TRM & timeout)",
+            cause=(
+                "Open-drain GPIO21/22 pins lack external 4.7kΩ pull-up resistors (confirmed by "
+                "TRM & timeout)"
+            ),
             plausibility="high",
         ),
         LikelyCause(
-            cause="Unchecked i2c_driver_install return code allowed execution with uninitialized I2C peripheral",
+            cause=(
+                "Unchecked i2c_driver_install return code allowed execution with uninitialized "
+                "I2C peripheral"
+            ),
             plausibility="medium",
         ),
     ],
@@ -141,8 +152,13 @@ ALL_CONTEXT_RESPONSE = DebugResponse(
         "3. Measure SDA and SCL idle voltage with a multimeter; verify 3.3V presence.",
     ],
     proposed_fix="Add return code verification and enable pull-ups.",
-    corrected_code="ESP_ERROR_CHECK(i2c_driver_install(I2C_NUM_0, I2C_MODE_MASTER, 0, 0, 0));\ngpio_pullup_en(GPIO_NUM_21);\ngpio_pullup_en(GPIO_NUM_22);",
-    risks_limitations="Internal weak pull-ups may be insufficient for high-speed I2C modes (>100kHz).",
+    corrected_code=(
+        "ESP_ERROR_CHECK(i2c_driver_install(I2C_NUM_0, I2C_MODE_MASTER, 0, 0, "
+        "0));\ngpio_pullup_en(GPIO_NUM_21);\ngpio_pullup_en(GPIO_NUM_22);"
+    ),
+    risks_limitations=(
+        "Internal weak pull-ups may be insufficient for high-speed I2C modes (>100kHz)."
+    ),
     follow_up_required=None,
     datasheet_citations=[
         DocumentCitation(
@@ -150,7 +166,9 @@ ALL_CONTEXT_RESPONSE = DebugResponse(
             document_id=str(uuid.uuid4()),
             document_name="esp32_technical_reference.pdf",
             page_number=45,
-            relevant_snippet="GPIO21 and GPIO22 require external pull-up resistors for reliable I2C operation.",
+            relevant_snippet=(
+                "GPIO21 and GPIO22 require external pull-up resistors for reliable I2C operation."
+            ),
             relevance_explanation="Confirms open-drain pull-up requirement.",
         )
     ],
@@ -279,7 +297,9 @@ class TestAllAvailableContextSourcesTogether:
                 description="Testing all 8 context streams",
             ),
             user_question="Why does my I2C read fail?",
-            firmware_code="esp_err_t err = i2c_driver_install(I2C_NUM_0, I2C_MODE_MASTER, 0, 0, 0);",
+            firmware_code=(
+                "esp_err_t err = i2c_driver_install(I2C_NUM_0, I2C_MODE_MASTER, 0, 0, 0);"
+            ),
             compiler_output="main.c:35: warning: unused variable 'err'",
             serial_logs="[00:00:03.450] E (3450) bme280: i2c_master_write returned ESP_ERR_TIMEOUT",
             uploaded_files=[file_ctx],
@@ -424,9 +444,17 @@ class TestPreviousSessionContextIntegration:
         # First query for Project
         mock_db.query.return_value.filter.return_value.first.return_value = mock_project
         # Query for DebugSession
-        mock_db.query.return_value.filter.return_value.filter.return_value.first.return_value = db_session
+        mock_db.query.return_value.filter.return_value.filter.return_value.first.return_value = (
+            db_session
+        )
         # Query for DebugMessage (returned in desc order, reversed by assembly service)
-        mock_db.query.return_value.filter.return_value.order_by.return_value.limit.return_value.all.return_value = [msg2, msg1]
+        limited = (
+            mock_db.query.return_value.filter.return_value.order_by.return_value.limit.return_value
+        )
+        limited.all.return_value = [
+            msg2,
+            msg1,
+        ]
 
         svc = ContextAssemblyService(db=mock_db)
         context = svc.assemble_context(
@@ -527,7 +555,10 @@ class TestExistingDebugEndpoints:
                     json={
                         "firmware_code": "esp_err_t err = i2c_driver_install(...);",
                         "compiler_output": "main.c:35: warning: unused variable 'err'",
-                        "serial_logs": "[00:00:03.450] E (3450) bme280: i2c_master_write returned ESP_ERR_TIMEOUT",
+                        "serial_logs": (
+                            "[00:00:03.450] E (3450) bme280: i2c_master_write returned "
+                            "ESP_ERR_TIMEOUT"
+                        ),
                         "user_question": "Why is I2C failing?",
                     },
                 )

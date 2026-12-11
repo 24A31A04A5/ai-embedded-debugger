@@ -14,12 +14,28 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from app.core.config import get_settings
+from app.core.config import (
+    DEFAULT_LOCAL_CORS_ORIGINS,
+    ClerkAuthConfigurationError,
+    get_settings,
+)
 from app.core.correlation import RequestCorrelationMiddleware
 from app.core.error_monitoring import get_error_tracker
 from app.core.logging import get_request_id, setup_logging
 from app.core.security import sanitize_secrets
-from app.routers import analytics, debug, documents, feedback, files, health, projects, sessions
+from app.routers import (
+    analytics,
+    debug,
+    documents,
+    feedback,
+    files,
+    health,
+    projects,
+    readiness,
+    sessions,
+    verify,
+)
+from app.services.storage import StorageConfigurationError
 
 API_VERSION = "0.1.0"
 
@@ -39,10 +55,32 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         logger.info("Application starting in PRODUCTION mode.")
         if not current_settings.clerk_secret_key:
             logger.warning("CLERK_SECRET_KEY is not configured; authenticated endpoints will fail.")
-        if not current_settings.gemini_api_key:
-            logger.warning("GEMINI_API_KEY is not configured; AI analysis/embeddings will fail.")
-        if current_settings.cors_origins == ["http://localhost:3000"]:
-            logger.warning("CORS_ORIGINS is using development default (localhost) in production.")
+        provider_keys = {
+            "groq": current_settings.groq_api_key,
+            "gemini": current_settings.gemini_api_key,
+        }
+        provider_key_names = {"groq": "GROQ_API_KEY", "gemini": "GEMINI_API_KEY"}
+        required_providers = {current_settings.ai_provider}
+        if current_settings.ai_fallback_provider:
+            required_providers.add(current_settings.ai_fallback_provider)
+        if current_settings.embedding_provider == "gemini":
+            required_providers.add("gemini")
+        for provider in sorted(required_providers):
+            if not provider_keys[provider]:
+                logger.warning(
+                    "%s is not configured; its enabled AI or embedding features will fail.",
+                    provider_key_names[provider],
+                )
+        if current_settings.cors_origins == DEFAULT_LOCAL_CORS_ORIGINS:
+            logger.warning("CORS_ORIGINS is using development defaults in production.")
+        try:
+            parties = current_settings.resolve_clerk_authorized_parties()
+            logger.info("Clerk authorized parties configured: %d origin(s).", len(parties or []))
+        except ClerkAuthConfigurationError:
+            logger.error(
+                "No Clerk authorized parties for production; authenticated endpoints will "
+                "return 503. Set CLERK_AUTHORIZED_PARTIES to the deployed frontend origin."
+            )
         if current_settings.expose_error_details:
             logger.warning("EXPOSE_ERROR_DETAILS is enabled in production; details may leak.")
     else:
@@ -95,7 +133,7 @@ else:
     allowed_origins = [o.strip() for o in str(raw_origins).split(",") if o.strip()]
 
 has_wildcard = "*" in allowed_origins
-cors_allow_origins = ["*"] if has_wildcard else (allowed_origins or ["http://localhost:3000"])
+cors_allow_origins = ["*"] if has_wildcard else (allowed_origins or DEFAULT_LOCAL_CORS_ORIGINS)
 cors_allow_credentials = not has_wildcard
 
 app.add_middleware(
@@ -105,6 +143,26 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(StorageConfigurationError)
+async def storage_configuration_exception_handler(
+    request: Request, exc: StorageConfigurationError
+) -> Response:
+    """Fail closed with 503 when S3/object storage configuration is incomplete."""
+    _ = exc
+    req_id = getattr(request.state, "request_id", None) or get_request_id()
+    current_settings = get_settings()
+    header_name = getattr(current_settings, "request_id_header_name", "X-Request-ID")
+    headers = {header_name: req_id} if req_id else {}
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={
+            "detail": "Object storage backend is not configured cleanly.",
+            "request_id": req_id,
+        },
+        headers=headers,
+    )
 
 
 @app.exception_handler(Exception)
@@ -148,11 +206,12 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> Respo
     )
 
 
-# Root probe endpoints for deployment orchestrators
+# Root probe endpoints for deployment orchestrators (Kubernetes liveness)
 app.include_router(health.router)
 
 # Versioned API endpoints
 app.include_router(health.router, prefix="/v1")
+app.include_router(readiness.router, prefix="/v1")
 app.include_router(projects.router, prefix="/v1")
 app.include_router(files.router, prefix="/v1")
 app.include_router(documents.router, prefix="/v1")
@@ -160,3 +219,4 @@ app.include_router(debug.router, prefix="/v1")
 app.include_router(sessions.router, prefix="/v1")
 app.include_router(feedback.router, prefix="/v1")
 app.include_router(analytics.router, prefix="/v1")
+app.include_router(verify.router, prefix="/v1")

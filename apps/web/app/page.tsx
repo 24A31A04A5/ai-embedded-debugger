@@ -1,28 +1,37 @@
 "use client";
 
-import { useEffect, useState } from "react";
+// Force dynamic rendering - this page fetches live data from API
+export const dynamic = "force-dynamic";
+
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   ChevronDown,
   ChevronRight,
-  Clock,
   Cpu,
+  Clock,
   ExternalLink,
   FileCode,
   FileTerminal,
   FileText,
   FolderOpen,
   Layers,
+  Loader2,
   Menu,
   Plus,
   ShieldCheck,
   Sparkles,
   Terminal,
+  Trash2,
   Zap,
 } from "lucide-react";
 
-import { LiquidBackdrop } from "@/components/ui/liquid-backdrop";
+import { BenchmarkResultsCard } from "@/components/ai/BenchmarkResultsCard";
+import { SampleProjectCard } from "@/components/ai/SampleProjectData";
+import { BrandLogo } from "@/components/brand/BrandLogo";
+
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -34,14 +43,6 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -49,7 +50,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
+import { ThemeToggle } from "@/components/ui/theme-toggle";
 import { Skeleton } from "@/components/ui/skeleton";
 import {
   Sheet,
@@ -58,6 +59,14 @@ import {
   SheetTitle,
   SheetTrigger,
 } from "@/components/ui/sheet";
+import {
+  NavigationMenu,
+  NavigationMenuItem,
+  NavigationMenuLink,
+  NavigationMenuList,
+} from "@/components/ui/navigation-menu";
+import { CreateProjectDialog } from "@/components/workspace/CreateProjectDialog";
+import { DeleteProjectDialog } from "@/components/workspace/DeleteProjectDialog";
 import { Show, SignInButton, UserButton, useAuth, useUser } from "@clerk/nextjs";
 import {
   useApiClient,
@@ -65,7 +74,50 @@ import {
   type ProjectFileMetadata,
   type DebugSessionSummary,
   type DocumentMetadata,
+  type SystemStatusResponse,
 } from "@/lib/api-client";
+
+const STORAGE_PROJECT_KEY = "embediq.activeProjectId";
+const fileStorageKey = (projectId: string) => `embediq.activeFileId.${projectId}`;
+
+function useWorkspaceNavigator(activeProjectId?: string | null) {
+  const router = useRouter();
+  const [navigatingTarget, setNavigatingTarget] = useState<string | null>(null);
+  const navigatingRef = useRef(false);
+
+  useEffect(() => {
+    router.prefetch("/workspace");
+  }, [router]);
+
+  useEffect(() => {
+    if (!navigatingTarget) return;
+    const timeout = window.setTimeout(() => {
+      navigatingRef.current = false;
+      setNavigatingTarget(null);
+    }, 8000);
+    return () => window.clearTimeout(timeout);
+  }, [navigatingTarget]);
+
+  const navigate = useCallback(
+    (targetId: string, onBeforeNavigate?: () => void) => {
+      if (navigatingRef.current) return;
+      navigatingRef.current = true;
+      setNavigatingTarget(targetId);
+      if (activeProjectId) {
+        try {
+          window.localStorage.setItem(STORAGE_PROJECT_KEY, activeProjectId);
+        } catch {
+          // Ignore storage errors
+        }
+      }
+      onBeforeNavigate?.();
+      router.push("/workspace");
+    },
+    [activeProjectId, router]
+  );
+
+  return { navigatingTarget, navigate };
+}
 
 type Project = {
   id: string;
@@ -112,59 +164,59 @@ function formatBytes(bytes?: number): string {
 
 function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { navigatingTarget, navigate } = useWorkspaceNavigator();
 
   return (
-    <header className="lg-glass fixed top-3 right-3 left-3 z-50 rounded-[22px]">
-      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6">
+    <header className="fixed top-0 left-0 right-0 z-50 border-b border-border/60 bg-background/90 backdrop-blur-xl">
+      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6">
         {/* Brand / Logo */}
-        <Link href="/" className="flex items-center gap-2.5 shrink-0 group" aria-label="AI Embedded Debugger Home">
-          <img
-            src="/brand/ai-embedded-debugger-logo.png"
-            alt=""
-            width={1536}
-            height={1024}
-            className="h-10 w-auto shrink-0 object-contain"
+        <Link
+          href="/"
+          className="group flex min-w-0 items-center gap-2"
+          aria-label="EmbedIQ home"
+        >
+          <BrandLogo
+            priority
+            sizes="(max-width: 640px) 32px, 36px"
+            className="h-8 w-8 shrink-0 object-contain sm:h-9 sm:w-9"
           />
-          <span className="font-semibold tracking-tight text-foreground flex items-center gap-1.5">
-            <span className="rounded bg-[var(--accent-purple)]/20 px-1.5 py-0.5 text-[10px] font-bold text-white border border-[var(--accent-purple)]/30 tracking-wide">
-              AI
-            </span>
-            <span className="text-[14px] sm:text-[15px] text-foreground/95">
-              Embedded Debugger
-            </span>
+          <span className="max-w-[128px] truncate text-[11px] font-semibold tracking-tight text-foreground sm:max-w-[180px] sm:text-sm">
+            EmbedIQ
           </span>
         </Link>
 
         {/* Desktop Nav Links */}
-        <nav className="hidden items-center gap-1 md:flex" aria-label="Main navigation">
-          <a
-            href="#bento-dashboard"
-            className="lg-chip-active rounded-full px-3 py-1.5 text-xs sm:text-sm font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
-          >
-            Dashboard
-          </a>
-          <a
-            href="#problem"
-            className="rounded-full px-3 py-1.5 text-xs sm:text-sm font-medium text-muted-foreground transition-all hover:bg-white/[0.08] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
-          >
-            Capabilities
-          </a>
-          <a
-            href="#how-it-works"
-            className="rounded-full px-3 py-1.5 text-xs sm:text-sm font-medium text-muted-foreground transition-all hover:bg-white/[0.08] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
-          >
-            Architecture
-          </a>
-          <a
-            href="#demo"
-            className="rounded-full px-3 py-1.5 text-xs sm:text-sm font-medium text-muted-foreground transition-all hover:bg-white/[0.08] hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
-          >
-            Diagnostic Demo
-          </a>
-        </nav>
+        <NavigationMenu
+          viewport={false}
+          aria-label="Main navigation"
+          className="hidden lg:flex"
+        >
+          <NavigationMenuList className="gap-1">
+            {[
+              ["#bento-dashboard", "Dashboard"],
+              ["#problem", "Capabilities"],
+              ["#how-it-works", "Architecture"],
+              ["#demo", "Diagnostic Demo"],
+            ].map(([href, label], index) => (
+              <NavigationMenuItem key={href}>
+                <NavigationMenuLink
+                  href={href}
+                  className={`rounded-md px-3 py-1.5 text-xs font-medium sm:text-sm ${
+                    index === 0
+                      ? "bg-accent text-foreground"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {label}
+                </NavigationMenuLink>
+              </NavigationMenuItem>
+            ))}
+          </NavigationMenuList>
+        </NavigationMenu>
 
         {/* Action Controls */}
         <div className="flex items-center gap-2 sm:gap-3">
+          <ThemeToggle />
           <Show when="signed-out">
             <SignInButton mode="modal">
               <Button variant="ghost" size="sm" className="hidden text-xs sm:text-sm sm:inline-flex text-muted-foreground hover:text-foreground">
@@ -178,66 +230,77 @@ function Navbar() {
             </SignInButton>
           </Show>
           <Show when="signed-in">
-            <Button variant="ai" size="sm" className="hidden text-xs sm:text-sm sm:inline-flex shadow-sm" asChild>
-              <Link href="/workspace">Open Workspace</Link>
+            <Button
+              type="button"
+              variant="ai"
+              size="sm"
+              disabled={navigatingTarget !== null}
+              onClick={() => navigate("navbar-open")}
+              className="relative z-20 hidden text-xs sm:inline-flex sm:text-sm shadow-sm"
+            >
+              {navigatingTarget === "navbar-open" ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Opening...</span>
+                </>
+              ) : (
+                "Open Workspace"
+              )}
             </Button>
             <UserButton />
           </Show>
 
           {/* Mobile Sheet Navigation */}
-          <div className="md:hidden">
+          <div className="lg:hidden">
             <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
               <SheetTrigger asChild>
                 <Button
                   variant="outline"
                   size="icon"
-                  className="lg-chip h-11 w-11 rounded-full border-0 text-muted-foreground hover:text-foreground"
+                  className="h-8 w-8 border-border/60 text-muted-foreground hover:text-foreground"
                   aria-label="Open navigation menu"
                 >
                   <Menu className="h-4 w-4" />
                 </Button>
               </SheetTrigger>
-              <SheetContent side="right" className="lg-glass lg-glass-strong flex w-[280px] flex-col justify-between rounded-l-[22px] border-0 p-6 sm:w-[320px]">
+              <SheetContent side="right" className="w-[280px] sm:w-[320px] bg-background/95 backdrop-blur-2xl border-border/60 p-6 flex flex-col justify-between">
                 <div>
                   <SheetHeader className="text-left pb-4 border-b border-border/40">
                     <SheetTitle className="flex items-center gap-2">
-                      <img
-                        src="/brand/ai-embedded-debugger-logo.png"
-                        alt=""
-                        width={1536}
-                        height={1024}
-                        className="h-8 w-auto shrink-0 object-contain"
+                      <BrandLogo
+                        sizes="28px"
+                        className="h-7 w-7 shrink-0 object-contain"
                       />
                       <span className="text-sm font-semibold text-foreground">
-                        AI Embedded Debugger
+                        EmbedIQ
                       </span>
                     </SheetTitle>
                   </SheetHeader>
                   <nav className="flex flex-col gap-2 pt-4" aria-label="Mobile navigation">
                     <a
                       href="#bento-dashboard"
-                      className="rounded-lg px-3 py-2.5 text-sm font-medium text-foreground bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
+                      className="rounded-lg px-3 py-2.5 text-sm font-medium text-foreground bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
                       onClick={() => setMobileMenuOpen(false)}
                     >
                       Dashboard
                     </a>
                     <a
                       href="#problem"
-                      className="rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
+                      className="rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
                       onClick={() => setMobileMenuOpen(false)}
                     >
                       Capabilities
                     </a>
                     <a
                       href="#how-it-works"
-                      className="rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
+                      className="rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
                       onClick={() => setMobileMenuOpen(false)}
                     >
                       Architecture
                     </a>
                     <a
                       href="#demo"
-                      className="rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-white/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
+                      className="rounded-lg px-3 py-2.5 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
                       onClick={() => setMobileMenuOpen(false)}
                     >
                       Diagnostic Demo
@@ -259,10 +322,22 @@ function Navbar() {
                     </SignInButton>
                   </Show>
                   <Show when="signed-in">
-                    <Button variant="ai" size="sm" className="w-full justify-center text-sm" asChild>
-                      <Link href="/workspace" onClick={() => setMobileMenuOpen(false)}>
-                        Open Workspace
-                      </Link>
+                    <Button
+                      type="button"
+                      variant="ai"
+                      size="sm"
+                      disabled={navigatingTarget !== null}
+                      onClick={() => navigate("mobile-open", () => setMobileMenuOpen(false))}
+                      className="w-full justify-center text-sm"
+                    >
+                      {navigatingTarget === "mobile-open" ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <span>Opening...</span>
+                        </>
+                      ) : (
+                        "Open Workspace"
+                      )}
                     </Button>
                   </Show>
                 </div>
@@ -272,90 +347,6 @@ function Navbar() {
         </div>
       </div>
     </header>
-  );
-}
-
-/* ────────────────────────────────────────────────────────────
-   Create Project Dialog
-   ──────────────────────────────────────────────────────────── */
-
-function CreateProjectDialog({
-  open,
-  onOpenChange,
-  onCreate,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onCreate: (name: string, description?: string) => Promise<void>;
-}) {
-  const [name, setName] = useState("");
-  const [description, setDescription] = useState("");
-  const [submitting, setSubmitting] = useState(false);
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    setSubmitting(true);
-    try {
-      await onCreate(name.trim(), description.trim() || undefined);
-      setName("");
-      setDescription("");
-      onOpenChange(false);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="lg-glass lg-glass-strong border-0 sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle>Create Debugging Project</DialogTitle>
-          <DialogDescription>
-            Organize firmware code, reference datasheets, and error diagnosis sessions.
-          </DialogDescription>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="space-y-4 pt-2">
-          <div className="space-y-1.5">
-            <label htmlFor="bento-proj-name" className="text-xs font-medium text-foreground">
-              Project Name
-            </label>
-            <Input
-              id="bento-proj-name"
-              placeholder="e.g., ESP32-S3 Motor Controller"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              required
-              autoFocus
-            />
-          </div>
-          <div className="space-y-1.5">
-            <label htmlFor="bento-proj-desc" className="text-xs font-medium text-foreground">
-              Description (Optional)
-            </label>
-            <Input
-              id="bento-proj-desc"
-              placeholder="e.g., FreeRTOS firmware debugging with CAN bus"
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-          </div>
-          <DialogFooter className="pt-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => onOpenChange(false)}
-              disabled={submitting}
-            >
-              Cancel
-            </Button>
-            <Button type="submit" variant="ai" disabled={submitting || !name.trim()}>
-              {submitting ? "Creating..." : "Create Project"}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   );
 }
 
@@ -374,26 +365,46 @@ function BentoDashboard() {
   const [documents, setDocuments] = useState<DocumentMetadata[]>([]);
   const [files, setFiles] = useState<ProjectFileMetadata[]>([]);
   const [loading, setLoading] = useState(true);
-  const [apiHealth, setApiHealth] = useState<"checking" | "healthy" | "offline">("checking");
+  const [apiHealth, setApiHealth] = useState<"checking" | "healthy" | "degraded" | "offline">("checking");
+  const [systemStatus, setSystemStatus] = useState<SystemStatusResponse | null>(null);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [projectToDelete, setProjectToDelete] = useState<Project | null>(null);
+  const { navigatingTarget, navigate } = useWorkspaceNavigator(activeProjectId);
 
-  // 1. Live Health Check
+  // 1. Live Health & Runtime Capability Check
   useEffect(() => {
     let isMounted = true;
     async function checkHealth() {
+      const baseUrl = getApiBaseUrl().replace(/\/v1\/?$/, "");
       try {
-        const baseUrl = getApiBaseUrl().replace(/\/v1\/?$/, "");
+        const statusRes = await fetch(`${baseUrl}/v1/system/status`, {
+          headers: { "Accept": "application/json" },
+          signal: AbortSignal.timeout(4000),
+        });
+        if (!isMounted) return;
+        if (statusRes.ok) {
+          const parsed = (await statusRes.json()) as SystemStatusResponse;
+          setSystemStatus(parsed);
+          setApiHealth(parsed.api_status === "ok" ? "healthy" : "degraded");
+          return;
+        }
+      } catch {
+        // Fallback to /health probe if /v1/system/status is unavailable
+      }
+
+      try {
         const res = await fetch(`${baseUrl}/health`, {
+          headers: { "Accept": "application/json" },
           signal: AbortSignal.timeout(3000),
         });
         if (!isMounted) return;
-        if (res.ok) {
-          setApiHealth("healthy");
-        } else {
+        setSystemStatus(null);
+        setApiHealth(res.ok ? "healthy" : "offline");
+      } catch {
+        if (isMounted) {
+          setSystemStatus(null);
           setApiHealth("offline");
         }
-      } catch {
-        if (isMounted) setApiHealth("offline");
       }
     }
     checkHealth();
@@ -462,19 +473,45 @@ function BentoDashboard() {
   }, [activeProjectId, isSignedIn, api]);
 
   const handleCreateProject = async (name: string, description?: string) => {
+    const newProj = await api.createProject(name, description);
     try {
-      const newProj = await api.createProject(name, description);
-      setProjects((prev) => [newProj, ...prev]);
-      setActiveProjectId(newProj.id);
-    } catch (e) {
-      console.error("Failed to create project", e);
+      window.localStorage.setItem(STORAGE_PROJECT_KEY, newProj.id);
+    } catch {
+      // Ignore storage errors
+    }
+    setProjects((prev) => [newProj, ...prev]);
+    setActiveProjectId(newProj.id);
+  };
+
+  const handleConfirmDeleteProject = async (projectId: string) => {
+    await api.deleteProject(projectId);
+    try {
+      window.localStorage.removeItem(fileStorageKey(projectId));
+      if (window.localStorage.getItem(STORAGE_PROJECT_KEY) === projectId) {
+        window.localStorage.removeItem(STORAGE_PROJECT_KEY);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    const remaining = projects.filter((p) => p.id !== projectId);
+    setProjects(remaining);
+    if (activeProjectId === projectId) {
+      const nextId = remaining[0]?.id ?? null;
+      setActiveProjectId(nextId);
+      if (nextId) {
+        try {
+          window.localStorage.setItem(STORAGE_PROJECT_KEY, nextId);
+        } catch {
+          // Ignore storage errors
+        }
+      }
     }
   };
 
   const activeProject = projects.find((p) => p.id === activeProjectId);
 
   return (
-    <section id="bento-dashboard" className="mx-auto max-w-7xl px-4 pt-28 pb-16 sm:px-6">
+    <section id="bento-dashboard" className="pt-20 pb-16 px-4 sm:px-6 max-w-7xl mx-auto">
       {/* Platform Control Strip */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-8 pb-4 border-b border-border/40">
         <div>
@@ -484,18 +521,20 @@ function BentoDashboard() {
               Control Center
             </Badge>
             <span className="text-xs text-muted-foreground font-mono">
-              v1.0.0-prod
+              v0.1.0-beta
             </span>
           </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground font-display">
-            {isSignedIn && user?.firstName ? (
-              <>Welcome back, <span className="gradient-text-accent">{user.firstName}</span></>
-            ) : (
-              <>AI Embedded <span className="gradient-text-accent">Diagnostic Platform</span></>
-            )}
-          </h1>
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground font-display">
+              {isSignedIn && user?.firstName ? (
+                <>Welcome back, <span className="gradient-text-accent">{user.firstName}</span></>
+              ) : (
+                <>EmbedIQ <span className="gradient-text-accent">Intelligence Behind Every Circuit.</span></>
+              )}
+            </h1>
+          </div>
           <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-            Real-time firmware diagnostic engine, RAG datasheet grounding, and session management.
+            AI-Powered Embedded Development & Debugging. Real-time firmware diagnostics, grounded by datasheets and project history.
           </p>
         </div>
 
@@ -507,14 +546,14 @@ function BentoDashboard() {
                 <Button
                   variant="outline"
                   size="sm"
-                  className="h-8 gap-2 px-3 text-xs font-medium border-border/60 bg-card/60 hover:bg-white/5"
+                  className="h-8 gap-2 px-3 text-xs font-medium border-border/60 bg-card/60 hover:bg-accent/60"
                 >
-                  <FolderOpen className="lg-green h-3.5 w-3.5 shrink-0" />
-                  <span className="max-w-[140px] truncate">{activeProject ? activeProject.name : "Select Project"}</span>
+                  <FolderOpen className="h-3.5 w-3.5 text-[var(--accent-purple)] shrink-0" />
+                  <span className="max-w-[160px] truncate">{activeProject ? activeProject.name : "Select Project"}</span>
                   <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="lg-glass lg-glass-strong w-56 rounded-2xl border-0 p-1.5">
+              <DropdownMenuContent align="end" className="w-56 bg-popover/95 backdrop-blur-xl border-border/80">
                 <DropdownMenuLabel className="text-[10px] uppercase tracking-wider text-muted-foreground">
                   Active Projects
                 </DropdownMenuLabel>
@@ -541,6 +580,18 @@ function BentoDashboard() {
                   <Plus className="h-3.5 w-3.5" />
                   <span>New Project</span>
                 </DropdownMenuItem>
+                {activeProject && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={() => setProjectToDelete(activeProject)}
+                      className="flex items-center gap-2 text-xs text-destructive focus:text-destructive cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span className="truncate">Delete Project...</span>
+                    </DropdownMenuItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
@@ -550,19 +601,12 @@ function BentoDashboard() {
               variant="outline"
               size="sm"
               onClick={() => setCreateDialogOpen(true)}
-              className="h-8 gap-1.5 text-xs border-border/60 hover:bg-white/5"
+              className="h-8 gap-1.5 text-xs border-border/60 hover:bg-accent/60"
             >
-              <Plus className="lg-green h-3.5 w-3.5" />
+              <Plus className="h-3.5 w-3.5 text-[var(--accent-purple)]" />
               <span>New Project</span>
             </Button>
           )}
-
-          <Button variant="ai" size="sm" asChild className="h-8 shadow-sm">
-            <Link href="/workspace">
-              <span>Open Workspace</span>
-              <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
-            </Link>
-          </Button>
         </div>
       </div>
 
@@ -572,7 +616,7 @@ function BentoDashboard() {
       <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-6 items-stretch">
 
         {/* ── CARD 1: PRIMARY "NEW DEBUG SESSION" HERO CARD (Col 8) ── */}
-        <Card variant="ai" className="md:col-span-12 lg:col-span-8 flex flex-col justify-between overflow-hidden relative group interactive-card lg-glass lg-panel border-0 shadow-none">
+        <Card variant="ai" className="md:col-span-12 lg:col-span-8 flex flex-col justify-between overflow-hidden relative group interactive-card">
           <div className="absolute -right-20 -top-20 w-60 h-60 bg-[var(--accent-purple)]/10 rounded-full blur-3xl pointer-events-none transition-opacity duration-300 group-hover:opacity-100 opacity-60" />
 
           <CardHeader className="pb-3 relative z-10">
@@ -595,10 +639,10 @@ function BentoDashboard() {
 
           {/* Diagnostic Code Snippet Preview */}
           <CardContent className="pb-4 relative z-10">
-            <div className="lg-well overflow-hidden p-3 font-mono text-xs">
+            <div className="rounded-lg border border-[var(--color-code-border)] bg-[var(--color-code-bg)] p-3 font-mono text-xs overflow-hidden shadow-inner group-hover:border-[var(--accent-purple)]/40 transition-colors">
               <div className="flex items-center justify-between border-b border-[var(--color-code-border)]/60 pb-2 mb-2 text-muted-foreground text-[11px]">
                 <div className="flex items-center gap-1.5">
-                  <Terminal className="lg-green h-3.5 w-3.5" />
+                  <Terminal className="h-3.5 w-3.5 text-[var(--accent-purple)]" />
                   <span>main.c — assertion failed (GPIO_SEL_2 undeclared)</span>
                 </div>
                 <Badge variant="error" className="text-[10px] py-0 px-1.5">
@@ -616,39 +660,50 @@ function BentoDashboard() {
             </div>
           </CardContent>
 
-          <CardFooter className="pt-2 flex flex-wrap items-center justify-between gap-3 relative z-10 border-t border-border/40">
+          <CardFooter className="pt-2 flex flex-wrap items-center justify-between gap-3 relative z-20 border-t border-border/40">
             <div className="flex items-center gap-2">
-              <Button variant="ai-glow" size="sm" asChild className="hover:scale-[1.02] active:scale-[0.98] transition-transform">
-                <Link href="/workspace">
-                  <span>Start Debugging</span>
-                  <ArrowRight className="ml-1.5 h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:group-hover:translate-x-0" />
-                </Link>
-              </Button>
-              <Button variant="outline" size="sm" asChild className="hidden sm:inline-flex hover:bg-white/5 active:scale-[0.98]">
-                <Link href="/workspace">Open Full IDE</Link>
+              <Button
+                type="button"
+                variant="ai-glow"
+                size="sm"
+                disabled={navigatingTarget !== null}
+                onClick={() => navigate("hero-start-debugging")}
+                className="relative z-20 transition-colors"
+              >
+                {navigatingTarget === "hero-start-debugging" ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>Opening Workspace...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Start Debugging</span>
+                    <ArrowRight className="ml-1.5 h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:group-hover:translate-x-0" />
+                  </>
+                )}
               </Button>
             </div>
             <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
               <span className="flex items-center gap-1">
-                <ShieldCheck className="lg-green h-3.5 w-3.5" />
-                Zero Hallucinations Guarantee
+                <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent-purple)]" />
+                Every fix cites a datasheet page, or says it&apos;s unsure
               </span>
             </div>
           </CardFooter>
         </Card>
 
-        {/* ── CARD 6: SYSTEM / AI ENGINE STATUS (Col 4) ── */}
-        <Card variant="glass" className="md:col-span-6 lg:col-span-4 flex flex-col justify-between interactive-card lg-glass lg-panel border-0 shadow-none group">
+        {/* ── CARD 6: SYSTEM / AI ENGINE STATUS (Col 4, fills row 1 alongside Hero) ── */}
+        <Card variant="glass" className="md:col-span-12 lg:col-span-4 flex flex-col justify-between interactive-card group">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between">
               <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                <span className="lg-tile lg-white"><Cpu className="h-4 w-4" /></span>
+                <Cpu className="h-4 w-4 text-[var(--accent-purple)] group-hover:scale-105 transition-transform motion-reduce:group-hover:scale-100" />
                 System & AI Engine Status
               </CardTitle>
               <div className="flex items-center gap-1.5">
                 <span className={`h-2 w-2 rounded-full ${
                   apiHealth === "healthy" ? "bg-[var(--color-success-green)] shadow-[0_0_8px_var(--color-success-green)]" :
-                  apiHealth === "checking" ? "bg-[var(--color-warning-amber)]" : "bg-[var(--color-error-red)]"
+                  apiHealth === "checking" || apiHealth === "degraded" ? "bg-[var(--color-warning-amber)]" : "bg-[var(--color-error-red)]"
                 }`} aria-hidden="true" />
                 <span className="text-[10px] text-muted-foreground font-mono uppercase">
                   {apiHealth}
@@ -656,51 +711,80 @@ function BentoDashboard() {
               </div>
             </div>
             <CardDescription className="text-xs">
-              Live service status and embedded reasoning telemetry.
+              Verified backend runtime configuration and API probe state.
             </CardDescription>
           </CardHeader>
 
           <CardContent className="space-y-3 text-xs">
-            <div className="lg-card flex items-center justify-between p-2.5">
+            <div className="flex items-center justify-between p-2 rounded-lg bg-card/60 border border-border/40 hover:border-border/70 transition-colors">
               <span className="text-muted-foreground">API Gateway</span>
               <Badge variant={apiHealth === "healthy" ? "success" : "outline"} className="text-[10px]">
-                {apiHealth === "healthy" ? "Online (v1)" : apiHealth === "checking" ? "Verifying" : "Unreachable"}
+                {apiHealth === "healthy"
+                  ? "Online (v1)"
+                  : apiHealth === "degraded"
+                    ? "Degraded (DB unreachable)"
+                    : apiHealth === "checking"
+                      ? "Verifying"
+                      : "Unreachable"}
               </Badge>
             </div>
 
-            <div className="lg-card flex items-center justify-between p-2.5">
-              <span className="text-muted-foreground">AI Diagnostic Model</span>
-              <Badge variant="ai" className="text-[10px]">
-                Gemini 2.5 Flash
+            <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-card/60 border border-border/40 hover:border-border/70 transition-colors">
+              <span className="text-muted-foreground">AI Provider</span>
+              <Badge variant={systemStatus?.ai_configured ? "ai" : "outline"} className="max-w-[190px] truncate text-[10px]">
+                {systemStatus
+                  ? systemStatus.ai_configured
+                    ? `${systemStatus.ai_provider} · ${systemStatus.ai_model}`
+                    : `${systemStatus.ai_provider} · Not configured`
+                  : apiHealth === "checking"
+                    ? "Verifying"
+                    : "Not verified"}
               </Badge>
             </div>
 
-            <div className="lg-card flex items-center justify-between p-2.5">
-              <span className="text-muted-foreground">RAG Vector Index</span>
-              <Badge variant="outline" className="text-[10px] border-[var(--accent-purple)]/40 text-white">
-                ChromaDB Active
+            <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-card/60 border border-border/40 hover:border-border/70 transition-colors">
+              <span className="text-muted-foreground">Retrieval Store</span>
+              <Badge variant="outline" className="max-w-[190px] truncate text-[10px] border-border text-muted-foreground">
+                {systemStatus
+                  ? systemStatus.database_reachable
+                    ? systemStatus.rag_backend
+                    : "Database unreachable"
+                  : apiHealth === "checking"
+                    ? "Verifying"
+                    : "Not verified"}
               </Badge>
             </div>
 
-            <div className="lg-card flex items-center justify-between p-2.5">
-              <span className="text-muted-foreground">Code Sanitizer</span>
-              <Badge variant="outline" className="text-[10px] text-[var(--color-success-green)] border-[var(--color-success-green)]/30">
-                Enforced
+            <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-card/60 border border-border/40 hover:border-border/70 transition-colors">
+              <span className="text-muted-foreground">Compiler Verify</span>
+              <Badge variant="outline" className="max-w-[190px] truncate text-[10px] border-border text-muted-foreground">
+                {systemStatus
+                  ? systemStatus.compiler_verify_enabled
+                    ? "Local toolchain ready"
+                    : "Disabled (sandbox req.)"
+                  : apiHealth === "checking"
+                    ? "Verifying"
+                    : "Not verified"}
               </Badge>
             </div>
           </CardContent>
 
           <CardFooter className="pt-2 text-[11px] text-muted-foreground/80 border-t border-border/30">
-            Target support: ESP-IDF, STM32 HAL, FreeRTOS, Arduino
+            Status reflects live /v1/system/status probe; no simulated metrics
           </CardFooter>
         </Card>
 
+        {/* ── BENCHMARK RESULTS CARD (Full width below hero) ── */}
+        <div className="md:col-span-12 lg:col-span-12">
+          <BenchmarkResultsCard />
+        </div>
+
         {/* ── CARD 3: PROJECTS (Col 4) ── */}
-        <Card variant="default" className="md:col-span-6 lg:col-span-4 flex flex-col justify-between interactive-card lg-glass lg-panel border-0 shadow-none group">
+        <Card variant="default" className="md:col-span-6 lg:col-span-4 flex flex-col justify-between interactive-card group">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between">
               <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                <span className="lg-tile lg-green"><FolderOpen className="h-4 w-4" /></span>
+                <FolderOpen className="h-4 w-4 text-[var(--accent-purple)] group-hover:scale-105 transition-transform motion-reduce:group-hover:scale-100" />
                 Projects Workspace
               </CardTitle>
               {isSignedIn && (
@@ -755,11 +839,11 @@ function BentoDashboard() {
                   className={`w-full flex items-center justify-between p-2.5 rounded-lg border transition-all text-left cursor-pointer active:scale-[0.99] ${
                     p.id === activeProjectId
                       ? "bg-[var(--accent-purple)]/10 border-[var(--accent-purple)]/50 text-foreground shadow-xs"
-                      : "bg-card/40 border-border/40 text-muted-foreground hover:bg-white/5 hover:text-foreground hover:border-border/80"
+                      : "bg-card/40 border-border/40 text-muted-foreground hover:bg-accent/50 hover:text-foreground hover:border-border/80"
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <FolderOpen className="lg-green h-3.5 w-3.5 shrink-0" />
+                    <FolderOpen className={`h-3.5 w-3.5 shrink-0 transition-colors ${p.id === activeProjectId ? "text-[var(--accent-purple)]" : ""}`} />
                     <span className="truncate font-medium">{p.name}</span>
                   </div>
                   {p.id === activeProjectId && (
@@ -780,11 +864,11 @@ function BentoDashboard() {
         </Card>
 
         {/* ── CARD 2: RECENT DEBUG SESSIONS (Col 5) ── */}
-        <Card variant="default" className="md:col-span-6 lg:col-span-5 flex flex-col justify-between interactive-card lg-glass lg-panel border-0 shadow-none group">
+        <Card variant="default" className="md:col-span-6 lg:col-span-5 flex flex-col justify-between interactive-card group">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between">
               <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                <span className="lg-tile lg-green"><Terminal className="h-4 w-4" /></span>
+                <Terminal className="h-4 w-4 text-[var(--color-emerald)] group-hover:scale-105 transition-transform motion-reduce:group-hover:scale-100" />
                 Recent Debug Sessions
               </CardTitle>
               <Badge variant="outline" className="text-[10px]">
@@ -819,7 +903,8 @@ function BentoDashboard() {
                 <Link
                   key={s.id}
                   href="/workspace"
-                  className="lg-card flex items-center justify-between p-2.5 text-left transition-colors hover:bg-white/[0.04] active:scale-[0.99]"
+                  prefetch={false}
+                  className="flex items-center justify-between p-2.5 rounded-lg bg-card/40 border border-border/40 hover:border-foreground/30 hover:bg-accent/40 transition-all text-left group active:scale-[0.99]"
                 >
                   <div className="min-w-0 flex-1 pr-2">
                     <p className="font-medium text-foreground/90 truncate group-hover:text-[var(--accent-purple)] transition-colors">
@@ -848,10 +933,10 @@ function BentoDashboard() {
         </Card>
 
         {/* ── CARD 7: QUICK ACTIONS (Col 3) ── */}
-        <Card variant="glassCard" className="md:col-span-6 lg:col-span-3 flex flex-col justify-between interactive-card lg-glass lg-panel border-0 shadow-none group">
+        <Card variant="glassCard" className="md:col-span-6 lg:col-span-3 flex flex-col justify-between interactive-card group">
           <CardHeader className="pb-3">
             <CardTitle className="text-sm font-semibold flex items-center gap-2">
-              <span className="lg-tile lg-green"><Zap className="h-4 w-4" /></span>
+              <Zap className="h-4 w-4 text-[var(--accent-purple)] group-hover:scale-105 transition-transform motion-reduce:group-hover:scale-100" />
               Quick Actions
             </CardTitle>
             <CardDescription className="text-xs">
@@ -867,7 +952,7 @@ function BentoDashboard() {
               className="w-full justify-start gap-2 h-9 text-xs border-border/60 hover:border-[var(--accent-purple)]/50 hover:bg-[var(--accent-purple)]/10 active:scale-[0.99] transition-all"
             >
               <Link href="/workspace">
-                <Zap className="lg-green h-3.5 w-3.5" />
+                <Zap className="h-3.5 w-3.5 text-[var(--accent-purple)]" />
                 <span>New Debug Session</span>
               </Link>
             </Button>
@@ -879,7 +964,7 @@ function BentoDashboard() {
               className="w-full justify-start gap-2 h-9 text-xs border-border/60 hover:border-[var(--color-emerald)]/50 hover:bg-[var(--color-emerald)]/10 active:scale-[0.99] transition-all"
             >
               <Link href="/workspace">
-                <FileCode className="lg-green h-3.5 w-3.5" />
+                <FileCode className="h-3.5 w-3.5 text-[var(--color-emerald)]" />
                 <span>Upload Firmware (.c, .ino)</span>
               </Link>
             </Button>
@@ -891,7 +976,7 @@ function BentoDashboard() {
               className="w-full justify-start gap-2 h-9 text-xs border-border/60 hover:border-[var(--color-info-blue)]/50 hover:bg-[var(--color-info-blue)]/10 active:scale-[0.99] transition-all"
             >
               <Link href="/workspace">
-                <FileText className="lg-white h-3.5 w-3.5" />
+                <FileText className="h-3.5 w-3.5 text-[var(--color-info-blue)]" />
                 <span>Upload Datasheet (.pdf)</span>
               </Link>
             </Button>
@@ -900,26 +985,29 @@ function BentoDashboard() {
               variant="outline"
               size="sm"
               asChild
-              className="w-full justify-start gap-2 h-9 text-xs border-border/60 hover:bg-white/5 active:scale-[0.99] transition-all"
+              className="w-full justify-start gap-2 h-9 text-xs border-border/60 hover:bg-accent/60 active:scale-[0.99] transition-all"
             >
               <Link href="/workspace">
-                <ExternalLink className="lg-white h-3.5 w-3.5" />
+                <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" />
                 <span>Open IDE Workspace</span>
               </Link>
             </Button>
           </CardContent>
 
           <CardFooter className="pt-2 border-t border-border/30 text-[10px] text-muted-foreground">
-            Fast keyboard shortcut: <kbd className="px-1 py-0.5 bg-muted rounded text-[9px] font-mono ml-1">⌘B</kbd>
+            Fast keyboard shortcut:{' '}
+            <kbd className="px-1 py-0.5 bg-muted rounded text-[9px] font-mono ml-1 mr-1">⌘B</kbd>{' '}
+            <span className="text-muted-foreground/50">/</span>{' '}
+            <kbd className="px-1 py-0.5 bg-muted rounded text-[9px] font-mono ml-1">Ctrl+B</kbd>
           </CardFooter>
         </Card>
 
         {/* ── CARD 5: DEBUG ACTIVITY & TELEMETRY (Col 7) ── */}
-        <Card variant="default" className="md:col-span-12 lg:col-span-7 flex flex-col justify-between interactive-card lg-glass lg-panel border-0 shadow-none group">
+        <Card variant="default" className="md:col-span-12 lg:col-span-7 flex flex-col justify-between interactive-card group">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between">
               <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                <span className="lg-tile lg-green"><Layers className="h-4 w-4" /></span>
+                <Layers className="h-4 w-4 text-[var(--accent-purple)] group-hover:scale-105 transition-transform motion-reduce:group-hover:scale-100" />
                 Project Activity & Evidence Telemetry
               </CardTitle>
               <Badge variant="outline" className="text-[10px]">
@@ -934,7 +1022,7 @@ function BentoDashboard() {
           <CardContent className="space-y-4 text-xs">
             {/* Real Stats Grid */}
             <div className="grid grid-cols-3 gap-3">
-              <div className="lg-card p-3 text-center">
+              <div className="p-3 rounded-lg bg-card/60 border border-border/40 text-center">
                 <span className="text-[10px] uppercase font-semibold text-muted-foreground">Sessions</span>
                 <p className="text-xl sm:text-2xl font-bold font-display text-foreground mt-0.5">
                   {sessions.length}
@@ -942,7 +1030,7 @@ function BentoDashboard() {
                 <span className="text-[10px] text-muted-foreground/80">Diagnostic runs</span>
               </div>
 
-              <div className="lg-card p-3 text-center">
+              <div className="p-3 rounded-lg bg-card/60 border border-border/40 text-center">
                 <span className="text-[10px] uppercase font-semibold text-muted-foreground">Firmware Files</span>
                 <p className="text-xl sm:text-2xl font-bold font-display text-foreground mt-0.5">
                   {files.length}
@@ -950,7 +1038,7 @@ function BentoDashboard() {
                 <span className="text-[10px] text-muted-foreground/80">Code & logs indexed</span>
               </div>
 
-              <div className="lg-card p-3 text-center">
+              <div className="p-3 rounded-lg bg-card/60 border border-border/40 text-center">
                 <span className="text-[10px] uppercase font-semibold text-muted-foreground">Datasheets</span>
                 <p className="text-xl sm:text-2xl font-bold font-display text-foreground mt-0.5">
                   {documents.length}
@@ -975,7 +1063,7 @@ function BentoDashboard() {
                       key={f.id}
                       className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-card border border-border/60 text-[11px] text-foreground/80"
                     >
-                      <FileCode className="lg-green h-3 w-3" />
+                      <FileCode className="h-3 w-3 text-[var(--color-emerald)]" />
                       <span className="truncate max-w-[140px]">{f.filename}</span>
                       <span className="text-[9px] text-muted-foreground">({formatBytes(f.size_bytes)})</span>
                     </span>
@@ -986,7 +1074,7 @@ function BentoDashboard() {
           </CardContent>
 
           <CardFooter className="pt-2 border-t border-border/30 text-[11px] text-muted-foreground flex items-center justify-between">
-            <span>Grounded on ChromaDB + Neon PostgreSQL</span>
+            <span>Grounded on PostgreSQL Hybrid RAG</span>
             <Link href="/workspace" className="text-[var(--accent-purple)] hover:underline flex items-center gap-1">
               <span>Manage Repository</span>
               <ChevronRight className="h-3 w-3" />
@@ -995,11 +1083,11 @@ function BentoDashboard() {
         </Card>
 
         {/* ── CARD 4: DOCUMENTS & DATASHEETS (Col 5) ── */}
-        <Card variant="default" className="md:col-span-12 lg:col-span-5 flex flex-col justify-between interactive-card lg-glass lg-panel border-0 shadow-none group">
+        <Card variant="default" className="md:col-span-12 lg:col-span-5 flex flex-col justify-between interactive-card group">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between">
               <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                <span className="lg-tile lg-white"><FileText className="h-4 w-4" /></span>
+                <FileText className="h-4 w-4 text-[var(--accent-indigo)] group-hover:scale-105 transition-transform motion-reduce:group-hover:scale-100" />
                 Hardware Datasheets (RAG)
               </CardTitle>
               <Badge variant="outline" className="text-[10px]">
@@ -1035,10 +1123,10 @@ function BentoDashboard() {
               documents.map((doc) => (
                 <div
                   key={doc.id}
-                  className="lg-card flex items-center justify-between p-2.5"
+                  className="flex items-center justify-between p-2.5 rounded-lg bg-card/40 border border-border/40 hover:border-border/70 transition-colors"
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <FileText className="lg-white h-3.5 w-3.5 shrink-0" />
+                    <FileText className="h-3.5 w-3.5 text-[var(--accent-indigo)] shrink-0" />
                     <div className="truncate">
                       <p className="font-medium text-foreground truncate">{doc.filename}</p>
                       <p className="text-[10px] text-muted-foreground">{formatBytes(doc.size_bytes)} {doc.page_count ? `• ${doc.page_count} pages` : ""}</p>
@@ -1068,6 +1156,14 @@ function BentoDashboard() {
         onOpenChange={setCreateDialogOpen}
         onCreate={handleCreateProject}
       />
+      <DeleteProjectDialog
+        open={Boolean(projectToDelete)}
+        project={projectToDelete}
+        onOpenChange={(open) => {
+          if (!open) setProjectToDelete(null);
+        }}
+        onConfirmDelete={handleConfirmDeleteProject}
+      />
     </section>
   );
 }
@@ -1090,9 +1186,9 @@ function CapabilitiesOverview() {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <Card variant="default" className="p-6 interactive-card lg-glass lg-panel border-0 shadow-none group border-border/40 hover:border-[var(--accent-purple)]/30">
-          <div className="lg-tile lg-tile-lg lg-green mb-4">
-            <Terminal className="h-5 w-5" />
+        <Card variant="default" className="p-6 interactive-card group border-border/40 hover:border-[var(--accent-purple)]/30">
+          <div className="h-10 w-10 rounded-lg bg-[var(--accent-purple)]/15 flex items-center justify-center text-[var(--accent-purple)] mb-4 group-hover:bg-[var(--accent-purple)]/25 transition-colors">
+            <Terminal className="h-5 w-5 group-hover:scale-110 transition-transform motion-reduce:group-hover:scale-100" />
           </div>
           <h3 className="font-semibold text-base mb-1.5 text-foreground">Compiler Error Disassembly</h3>
           <p className="text-xs text-muted-foreground leading-relaxed">
@@ -1100,9 +1196,9 @@ function CapabilitiesOverview() {
           </p>
         </Card>
 
-        <Card variant="default" className="p-6 interactive-card lg-glass lg-panel border-0 shadow-none group border-border/40 hover:border-[var(--color-emerald)]/30">
-          <div className="lg-tile lg-tile-lg lg-white mb-4">
-            <FileTerminal className="h-5 w-5" />
+        <Card variant="default" className="p-6 interactive-card group border-border/40 hover:border-[var(--color-emerald)]/30">
+          <div className="h-10 w-10 rounded-lg bg-[var(--color-emerald)]/15 flex items-center justify-center text-[var(--color-emerald)] mb-4 group-hover:bg-[var(--color-emerald)]/25 transition-colors">
+            <FileTerminal className="h-5 w-5 group-hover:scale-110 transition-transform motion-reduce:group-hover:scale-100" />
           </div>
           <h3 className="font-semibold text-base mb-1.5 text-foreground">Serial Panic Trace Analysis</h3>
           <p className="text-xs text-muted-foreground leading-relaxed">
@@ -1110,13 +1206,13 @@ function CapabilitiesOverview() {
           </p>
         </Card>
 
-        <Card variant="default" className="p-6 interactive-card lg-glass lg-panel border-0 shadow-none group border-border/40 hover:border-[var(--accent-indigo)]/30">
-          <div className="lg-tile lg-tile-lg lg-green mb-4">
-            <FileText className="h-5 w-5" />
+        <Card variant="default" className="p-6 interactive-card group border-border/40 hover:border-[var(--accent-indigo)]/30">
+          <div className="h-10 w-10 rounded-lg bg-[var(--accent-indigo)]/15 flex items-center justify-center text-[var(--accent-indigo)] mb-4 group-hover:bg-[var(--accent-indigo)]/25 transition-colors">
+            <FileText className="h-5 w-5 group-hover:scale-110 transition-transform motion-reduce:group-hover:scale-100" />
           </div>
           <h3 className="font-semibold text-base mb-1.5 text-foreground">Datasheet RAG Grounding</h3>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            ChromaDB vector embeddings index your hardware datasheets. Proposed code fixes cite confirmed register bitmasks, peripheral clocks, and pinout specs.
+            PostgreSQL hybrid retrieval (BM25 + pgvector) indexes your hardware datasheets so fixes cite register bitmasks and pinout specs.
           </p>
         </Card>
       </div>
@@ -1152,7 +1248,7 @@ function InteractiveDemoReference() {
           </div>
         </div>
 
-        <div className="lg-well w-full max-w-lg overflow-hidden">
+        <div className="w-full max-w-lg rounded-xl border border-[var(--color-code-border)] bg-[var(--color-code-bg)] overflow-hidden shadow-2xl">
           <div className="flex items-center justify-between border-b border-[var(--color-code-border)] px-4 py-2.5 text-xs text-muted-foreground">
             <span className="font-mono">idf.py build — ESP32-S3</span>
             <Badge variant="error" className="text-[10px]">Error 1</Badge>
@@ -1174,32 +1270,55 @@ function InteractiveDemoReference() {
 }
 
 /* ────────────────────────────────────────────────────────────
+   Sample Project Demo
+   ──────────────────────────────────────────────────────────── */
+
+function SampleProjectDemo() {
+  return (
+    <section id="sample" className="py-16 px-4 sm:px-6 max-w-7xl mx-auto border-t border-border/40">
+      <div className="text-center max-w-2xl mx-auto mb-12">
+        <Badge variant="outline" className="mb-3 text-[10px] border-[var(--accent-purple)]/40 text-[var(--accent-purple)]">
+          Interactive Demo
+        </Badge>
+        <h2 className="text-2xl sm:text-3xl font-bold font-display tracking-tight text-foreground">
+          Try the Sample Project
+        </h2>
+        <p className="text-sm text-muted-foreground mt-2 leading-relaxed">
+          Explore a complete ESP32-S3 blink example with an intentional bug. View the firmware, compiler error,
+          and the datasheet excerpt that grounds the AI&apos;s fix recommendation.
+        </p>
+      </div>
+
+      <div className="max-w-4xl mx-auto">
+        <SampleProjectCard />
+      </div>
+
+      <div className="text-center mt-8 text-xs text-muted-foreground">
+        This sample demonstrates the full diagnostic pipeline: compiler error → RAG retrieval → grounded fix with citations.
+      </div>
+    </section>
+  );
+}
+
+/* ────────────────────────────────────────────────────────────
    Footer
    ──────────────────────────────────────────────────────────── */
 
 function Footer() {
   return (
-    <footer className="px-3 pb-3">
-      <div className="lg-glass rounded-[22px]">
+    <footer className="border-t border-border/60 bg-muted/40">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 py-8">
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
           <div className="flex items-center gap-2">
-            <img
-              src="/brand/ai-embedded-debugger-logo.png"
-              alt=""
-              width={1536}
-              height={1024}
-              className="h-7 w-auto shrink-0 object-contain"
-            />
+            <BrandLogo sizes="28px" className="h-7 w-7 shrink-0 object-contain" />
             <span className="text-xs font-semibold text-foreground">
-              AI Embedded Debugger
+              EmbedIQ
             </span>
           </div>
           <p className="text-xs text-muted-foreground">
-            &copy; {new Date().getFullYear()} AI Embedded Debugger. Grounded firmware intelligence.
+            &copy; {new Date().getFullYear()} EmbedIQ. Intelligence Behind Every Circuit.
           </p>
         </div>
-      </div>
       </div>
     </footer>
   );
@@ -1211,13 +1330,13 @@ function Footer() {
 
 export default function HomePage() {
   return (
-    <div className="relative isolate flex min-h-screen flex-col text-foreground">
-      <LiquidBackdrop />
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
       <Navbar />
       <main className="flex-1">
         <BentoDashboard />
         <CapabilitiesOverview />
         <InteractiveDemoReference />
+        <SampleProjectDemo />
       </main>
       <Footer />
     </div>

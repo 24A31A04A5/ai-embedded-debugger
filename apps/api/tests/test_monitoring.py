@@ -4,16 +4,15 @@ from __future__ import annotations
 
 import logging
 import uuid
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
-from app.core.config import get_settings
 from app.core.correlation import is_safe_request_id
-from app.core.error_monitoring import LocalErrorTracker, get_error_tracker
-from app.core.logging import StructuredLogFormatter, get_request_id, request_id_ctx
+from app.core.error_monitoring import LocalErrorTracker
+from app.core.logging import StructuredLogFormatter, request_id_ctx
 from app.main import app
 
 # Add a test router for triggering intentional unhandled exceptions
@@ -23,12 +22,17 @@ _test_router = APIRouter(prefix="/test-monitoring", tags=["test-monitoring"])
 @_test_router.get("/error-crash")
 def trigger_unhandled_crash():
     """Simulate an unexpected internal crash."""
-    raise RuntimeError("Unexpected internal crash with db_pass=supersecretpassword and path=/var/internal/db.sqlite")
+    raise RuntimeError(
+        "Unexpected internal crash with db_pass=supersecretpassword and "
+        "path=/var/internal/db.sqlite"
+    )
 
 
 @_test_router.get("/error-value")
 def trigger_value_error():
-    raise ValueError("Database connection failed: postgresql://user:secret123@db.prod.internal:5432/main")
+    raise ValueError(
+        "Database connection failed: postgresql://user:secret123@db.prod.internal:5432/main"
+    )
 
 
 @_test_router.get("/validation-test")
@@ -104,7 +108,9 @@ class TestGlobalExceptionHandling:
         assert "request_id" in body
         assert response.headers["x-request-id"] == body["request_id"]
 
-    def test_unhandled_exception_never_exposes_secrets_or_paths(self, safe_client: TestClient) -> None:
+    def test_unhandled_exception_never_exposes_secrets_or_paths(
+        self, safe_client: TestClient
+    ) -> None:
         """Internal details, passwords, paths, or connection strings must never leak to client."""
         response = safe_client.get("/test-monitoring/error-crash")
         assert response.status_code == 500
@@ -200,7 +206,10 @@ class TestStructuredLoggingAndErrorTracking:
                 level=logging.INFO,
                 pathname="test.py",
                 lineno=10,
-                msg="Failed with key AIzaSyA1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6Q and bearer Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.secret12345",
+                msg=(
+                    "Failed with key AIzaSyA1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6Q and bearer Bearer "
+                    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.secret12345"
+                ),
                 args=(),
                 exc_info=None,
             )

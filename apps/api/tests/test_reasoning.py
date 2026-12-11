@@ -29,7 +29,6 @@ from app.models.project import Project
 from app.models.user import User
 from app.schemas.context import (
     AssembledDebugContext,
-    DocumentContext,
     ProjectContext,
 )
 from app.schemas.debug import (
@@ -40,7 +39,6 @@ from app.schemas.debug import (
     LikelyCause,
     SerialLogEvent,
 )
-
 
 # ─────────────────────────────────────────────
 # Shared test fixtures
@@ -85,32 +83,54 @@ def _fake_gemini_client(response_obj: DebugResponse) -> MagicMock:
 # ─────────────────────────────────────────────
 
 MULTI_EVIDENCE_RESPONSE = DebugResponse(
-    problem_observed="I2C sensor read fails with timeout because GPIO21/22 open-drain mode lacks pull-ups and i2c_master_init returned an unhandled error code.",
+    problem_observed=(
+        "I2C sensor read fails with timeout because GPIO21/22 open-drain mode lacks "
+        "pull-ups and i2c_master_init returned an unhandled error code."
+    ),
     evidence_used=[
-        "[Code] main.c:35: esp_err_t err = i2c_driver_install(I2C_NUM_0, I2C_MODE_MASTER, 0, 0, 0); // err not checked",
+        "[Code] main.c:35: esp_err_t err = i2c_driver_install(I2C_NUM_0, I2C_MODE_MASTER, 0, 0, "
+        "0); // err not checked",
         "[Compiler] main.c:35: warning: unused variable 'err' [-Wunused-variable]",
         "[Serial Log] [00:00:03.450] E (3450) bme280: i2c_master_write returned ESP_ERR_TIMEOUT",
-        "[Datasheet] ESP32 TRM p.45: I2C open-drain lines GPIO21 (SDA) and GPIO22 (SCL) require external 4.7kΩ pull-up resistors.",
+        "[Datasheet] ESP32 TRM p.45: I2C open-drain lines GPIO21 (SDA) and GPIO22 (SCL) require "
+        "external 4.7kΩ pull-up resistors.",
     ],
     likely_causes=[
         LikelyCause(
-            cause="Missing external 4.7kΩ pull-up resistors on SDA/SCL lines (confirmed by datasheet & timeout log)",
+            cause=(
+                "Missing external 4.7kΩ pull-up resistors on SDA/SCL lines (confirmed by "
+                "datasheet & timeout log)"
+            ),
             plausibility="high",
         ),
         LikelyCause(
-            cause="Ignored i2c_driver_install return code allowed firmware to proceed in uninitialized state",
+            cause=(
+                "Ignored i2c_driver_install return code allowed firmware to proceed in "
+                "uninitialized state"
+            ),
             plausibility="medium",
         ),
     ],
     recommended_steps=[
         "1. Check if i2c_driver_install returns ESP_OK before issuing bus transactions.",
-        "2. Add gpio_pullup_en(GPIO_NUM_21) and gpio_pullup_en(GPIO_NUM_22) in firmware as an initial test.",
-        "3. Measure SDA and SCL idle voltage with a multimeter; verify 3.3V presence (requires external 4.7kΩ resistors for reliable communication).",
-        "4. Probe bus with an oscilloscope or logic analyzer to confirm ACK pulses from the sensor.",
+        "2. Add gpio_pullup_en(GPIO_NUM_21) and gpio_pullup_en(GPIO_NUM_22) in firmware as an "
+        "initial test.",
+        "3. Measure SDA and SCL idle voltage with a multimeter; verify 3.3V presence (requires "
+        "external 4.7kΩ resistors for reliable communication).",
+        "4. Probe bus with an oscilloscope or logic analyzer to confirm ACK pulses from the "
+        "sensor.",
     ],
-    proposed_fix="Enable internal pull-ups in software and attach external 4.7kΩ resistors to 3.3V rail.",
-    corrected_code="ESP_ERROR_CHECK(i2c_driver_install(I2C_NUM_0, I2C_MODE_MASTER, 0, 0, 0));\ngpio_pullup_en(GPIO_NUM_21);\ngpio_pullup_en(GPIO_NUM_22);",
-    risks_limitations="Internal weak pull-ups (~45kΩ) may not support I2C Fast Mode (400kHz); external 4.7kΩ resistors are strongly recommended for production.",
+    proposed_fix=(
+        "Enable internal pull-ups in software and attach external 4.7kΩ resistors to 3.3V rail."
+    ),
+    corrected_code=(
+        "ESP_ERROR_CHECK(i2c_driver_install(I2C_NUM_0, I2C_MODE_MASTER, 0, 0, "
+        "0));\ngpio_pullup_en(GPIO_NUM_21);\ngpio_pullup_en(GPIO_NUM_22);"
+    ),
+    risks_limitations=(
+        "Internal weak pull-ups (~45kΩ) may not support I2C Fast Mode (400kHz); "
+        "external 4.7kΩ resistors are strongly recommended for production."
+    ),
     follow_up_required=None,
     datasheet_citations=[
         DocumentCitation(
@@ -118,17 +138,26 @@ MULTI_EVIDENCE_RESPONSE = DebugResponse(
             document_id=str(uuid.uuid4()),
             document_name="esp32_technical_reference.pdf",
             page_number=45,
-            relevant_snippet="GPIO21 and GPIO22 require external pull-up resistors for reliable I2C communication at standard bus speeds.",
+            relevant_snippet=(
+                "GPIO21 and GPIO22 require external pull-up resistors for reliable "
+                "I2C communication at standard bus speeds."
+            ),
             relevance_explanation="Confirms hardware pull-up requirement on open-drain GPIO lines.",
         )
     ],
-    grounded_summary="ESP32 I2C open-drain pins GPIO21/22 require pull-up resistors to 3.3V for reliable bus operation.",
+    grounded_summary=(
+        "ESP32 I2C open-drain pins GPIO21/22 require pull-up resistors to 3.3V for "
+        "reliable bus operation."
+    ),
     code_issues=[
         CodeIssue(
             kind="resource_misuse",
             severity="high",
             confirmed=True,
-            description="i2c_driver_install() return code is ignored; uninitialized driver state causes silent failures.",
+            description=(
+                "i2c_driver_install() return code is ignored; uninitialized driver state "
+                "causes silent failures."
+            ),
             location="main.c:35 in i2c_init()",
             evidence="esp_err_t err = i2c_driver_install(...);",
             suggestion="Use ESP_ERROR_CHECK(i2c_driver_install(...));",
@@ -157,26 +186,37 @@ MULTI_EVIDENCE_RESPONSE = DebugResponse(
             message="i2c_master_write returned ESP_ERR_TIMEOUT",
             evidence="[00:00:03.450] E (3450) bme280: i2c_master_write returned ESP_ERR_TIMEOUT",
             likely_cause="I2C lines held low or floating due to missing pull-up resistors.",
-            suggested_action="Verify physical 4.7k pull-up resistors on SDA (GPIO21) and SCL (GPIO22).",
+            suggested_action=(
+                "Verify physical 4.7k pull-up resistors on SDA (GPIO21) and SCL (GPIO22)."
+            ),
         )
     ],
 )
 
 COMPILER_LOG_CORRELATION_RESPONSE = DebugResponse(
-    problem_observed="HardFault crash in UART driver caused by uninitialized pointer, directly predicted by compiler warning.",
+    problem_observed=(
+        "HardFault crash in UART driver caused by uninitialized pointer, directly "
+        "predicted by compiler warning."
+    ),
     evidence_used=[
-        "[Compiler] uart.c:18: warning: 'p_buf' may be used uninitialized in this function [-Wmaybe-uninitialized]",
-        "[Serial Log] HardFault Exception: HFSR=0x40000000 (FORCED), CFSR=0x00008200 (BFARVALID, PRECISERR), BFAR=0x00000004",
+        "[Compiler] uart.c:18: warning: 'p_buf' may be used uninitialized in this function "
+        "[-Wmaybe-uninitialized]",
+        "[Serial Log] HardFault Exception: HFSR=0x40000000 (FORCED), CFSR=0x00008200 (BFARVALID, "
+        "PRECISERR), BFAR=0x00000004",
     ],
     likely_causes=[
         LikelyCause(
-            cause="p_buf pointer was uninitialized (holding small offset 0x4); dereferencing triggered precise BusFault/HardFault",
+            cause=(
+                "p_buf pointer was uninitialized (holding small offset 0x4); dereferencing "
+                "triggered precise BusFault/HardFault"
+            ),
             plausibility="high",
         )
     ],
     recommended_steps=[
         "1. Initialize p_buf to NULL or point to a valid allocated buffer in uart.c:18.",
-        "2. Enable -Werror=maybe-uninitialized in compiler flags to block uninitialized pointer builds.",
+        "2. Enable -Werror=maybe-uninitialized in compiler flags to block uninitialized pointer "
+        "builds.",
     ],
     proposed_fix="Initialize uint8_t *p_buf = NULL; and allocate before use.",
     corrected_code="uint8_t *p_buf = rx_buffer_get();\nif (!p_buf) return ERR_NO_MEM;",
@@ -204,17 +244,27 @@ COMPILER_LOG_CORRELATION_RESPONSE = DebugResponse(
             timestamp=None,
             message="HardFault Exception: PRECISERR at BFAR=0x00000004",
             evidence="HardFault Exception: HFSR=0x40000000, CFSR=0x00008200, BFAR=0x00000004",
-            likely_cause="Invalid memory access to address 0x00000004 caused by uninitialized pointer dereference.",
+            likely_cause=(
+                "Invalid memory access to address 0x00000004 caused by uninitialized "
+                "pointer dereference."
+            ),
             suggested_action="Check stack trace and initialize pointer p_buf in uart.c:18.",
         )
     ],
 )
 
 INSUFFICIENT_EVIDENCE_RESPONSE = DebugResponse(
-    problem_observed="Cannot confirm root cause: no compiler output, serial logs, or MCU register details provided.",
-    evidence_used=["User question indicates sensor fails, but no logs or code lines were provided."],
+    problem_observed=(
+        "Cannot confirm root cause: no compiler output, serial logs, or MCU "
+        "register details provided."
+    ),
+    evidence_used=[
+        "User question indicates sensor fails, but no logs or code lines were provided."
+    ],
     likely_causes=[
-        LikelyCause(cause="Missing hardware wiring or incorrect baud rate (suspected)", plausibility="low"),
+        LikelyCause(
+            cause="Missing hardware wiring or incorrect baud rate (suspected)", plausibility="low"
+        ),
         LikelyCause(cause="Firmware initialization failure (suspected)", plausibility="low"),
     ],
     recommended_steps=[
@@ -225,7 +275,9 @@ INSUFFICIENT_EVIDENCE_RESPONSE = DebugResponse(
     proposed_fix="Provide serial logs or source code to enable a confident diagnosis.",
     corrected_code=None,
     risks_limitations=None,
-    follow_up_required="Please provide serial monitor logs, compiler output, or relevant C/C++ source code.",
+    follow_up_required=(
+        "Please provide serial monitor logs, compiler output, or relevant C/C++ source code."
+    ),
 )
 
 
@@ -238,7 +290,9 @@ class TestMultiSourceReasoning:
     def test_multi_source_evidence_synthesized_into_single_diagnosis(self) -> None:
         ctx = AssembledDebugContext(
             project=ProjectContext(project_id=uuid.uuid4(), project_name="I2C Test"),
-            firmware_code="esp_err_t err = i2c_driver_install(I2C_NUM_0, I2C_MODE_MASTER, 0, 0, 0);",
+            firmware_code=(
+                "esp_err_t err = i2c_driver_install(I2C_NUM_0, I2C_MODE_MASTER, 0, 0, 0);"
+            ),
             compiler_output="main.c:35:15: warning: unused variable 'err' [-Wunused-variable]",
             serial_logs="[00:00:03.450] E (3450) bme280: i2c_master_write returned ESP_ERR_TIMEOUT",
         )
@@ -246,7 +300,9 @@ class TestMultiSourceReasoning:
         with patch("app.ai.gemini.genai.Client", return_value=mock_client):
             result = analyze_debugging_context(ctx)
 
-        assert "pull-up" in result.problem_observed.lower() or "i2c" in result.problem_observed.lower()
+        assert (
+            "pull-up" in result.problem_observed.lower() or "i2c" in result.problem_observed.lower()
+        )
         assert len(result.evidence_used) >= 3
         assert result.code_issues is not None
         assert result.compiler_messages is not None
@@ -279,6 +335,7 @@ class TestCodeCompilerCorrelation:
         # Both reference line 35 of main.c
         assert c_msg.file == "main.c"
         assert c_msg.line == 35
+        assert c_iss.location is not None
         assert "main.c:35" in c_iss.location
 
 
@@ -291,7 +348,9 @@ class TestCompilerSerialLogCorrelation:
     def test_uninitialized_pointer_warning_correlates_to_runtime_hardfault(self) -> None:
         ctx = AssembledDebugContext(
             project=ProjectContext(project_id=uuid.uuid4(), project_name="HardFault Test"),
-            compiler_output="uart.c:18: warning: 'p_buf' may be used uninitialized [-Wmaybe-uninitialized]",
+            compiler_output=(
+                "uart.c:18: warning: 'p_buf' may be used uninitialized [-Wmaybe-uninitialized]"
+            ),
             serial_logs="HardFault Exception: CFSR=0x00008200, BFAR=0x00000004",
         )
         mock_client = _fake_gemini_client(COMPILER_LOG_CORRELATION_RESPONSE)
@@ -300,7 +359,10 @@ class TestCompilerSerialLogCorrelation:
 
         assert result.compiler_messages is not None
         assert result.serial_log_events is not None
-        assert "uninitialized" in result.problem_observed.lower() or "hardfault" in result.problem_observed.lower()
+        assert (
+            "uninitialized" in result.problem_observed.lower()
+            or "hardfault" in result.problem_observed.lower()
+        )
         assert result.likely_causes[0].plausibility == "high"
 
 
@@ -320,6 +382,7 @@ class TestSerialLogDatasheetCorrelation:
 
         assert log_ev.event_type == "timeout"
         assert "esp32_technical_reference.pdf" in citation.document_name
+        assert citation.relevant_snippet is not None
         assert "pull-up" in citation.relevant_snippet.lower()
 
 
