@@ -53,11 +53,21 @@ export function CodeWorkspace({
   isDirty = false,
 }: CodeWorkspaceProps) {
   const lineCount = value ? value.split("\n").length : 0;
-  const tabs = openFiles.length
+  const rawTabs = openFiles.length
     ? openFiles
     : activeFileName
       ? [{ id: selectedFileId ?? "active", filename: activeFileName }]
       : [];
+  const tabs = React.useMemo(() => {
+    const byFilename = new Map<string, EditorFileTab>();
+    for (const tab of rawTabs) {
+      const existing = byFilename.get(tab.filename);
+      if (!existing || tab.id === selectedFileId) {
+        byFilename.set(tab.filename, tab);
+      }
+    }
+    return Array.from(byFilename.values());
+  }, [rawTabs, selectedFileId]);
 
   return (
     <div

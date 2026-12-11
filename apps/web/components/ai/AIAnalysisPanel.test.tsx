@@ -1,9 +1,11 @@
 import React from "react";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@radix-ui/react-tooltip";
 
+import type { StreamingDebugClient } from "@/lib/api-client";
 import { AIAnalysisPanel } from "./AIAnalysisPanel";
+import type { DiagnosisResult } from "./types";
 
 vi.mock("./AIActivityVisualizer", () => ({
   AIActivityVisualizer: ({ state }: { state?: string }) => (
@@ -13,7 +15,12 @@ vi.mock("./AIActivityVisualizer", () => ({
   ),
 }));
 
-vi.mock("./DiagnosisTabs", () => () => <div data-testid="diagnosis-tabs">Tabs</div>);
+vi.mock("./DiagnosisTabs", () => {
+  function MockDiagnosisTabs() {
+    return <div data-testid="diagnosis-tabs">Tabs</div>;
+  }
+  return { default: MockDiagnosisTabs };
+});
 
 vi.mock("@/components/workspace/CodeDiffPreview", () => ({
   CodeDiffPreview: () => <div data-testid="code-diff-preview">Diff Preview</div>,
@@ -29,24 +36,13 @@ function renderWithTooltipProvider(ui: React.ReactElement) {
 }
 
 // Helper to create proper diagnosis object with all required fields
-function createMockDiagnosis(overrides: Partial<{
-  problem_observed: string;
-  likely_causes: Array<{ cause: string; plausibility: "high" | "medium" | "low" }>;
-  suggested_fix: string;
-  proposed_fix: string;
-  corrected_code: string;
-  confidence_level: "high" | "medium" | "low";
-  evidence_used: string[];
-  recommended_steps: string[];
-  root_cause_summary?: string | null;
-}> = {}) {
+function createMockDiagnosis(overrides: Partial<DiagnosisResult> = {}): DiagnosisResult {
   return {
     problem_observed: "Test diagnosis",
-    likely_causes: [{ cause: "Test cause", plausibility: "high" as const }],
-    suggested_fix: "Fix attempt",
+    likely_causes: [{ cause: "Test cause", plausibility: "high" }],
     proposed_fix: "Fix attempt",
     corrected_code: "void setup() { pinMode(2, OUTPUT); }",
-    confidence_level: "high" as const,
+    confidence_level: "high",
     evidence_used: ["test evidence"],
     recommended_steps: ["Test step"],
     root_cause_summary: "Test root cause",
@@ -67,7 +63,7 @@ describe("AIAnalysisPanel error state", () => {
       />
     );
 
-    expect(screen.getByText("Analysis Failed")).toBeTruthy();
+    expect(screen.getByText("Diagnostic Analysis Error")).toBeTruthy();
     expect(
       screen.getByText(
         "Gemini model unavailable. Verify the model name and API access."
@@ -113,12 +109,12 @@ describe("AIAnalysisPanel feedback interaction", () => {
         { cause: "Cause 1", plausibility: "high" },
         { cause: "Cause 2", plausibility: "medium" },
       ],
-      suggested_fix: "Fix it",
+      proposed_fix: "Fix it",
     });
 
     renderWithTooltipProvider(
       <AIAnalysisPanel
-        diagnosis={diagnosisWithLikelyCauses as any}
+        diagnosis={diagnosisWithLikelyCauses}
         isAnalyzing={false}
         sessionId="session-123"
         onSubmitFeedback={onSubmitFeedback}
@@ -137,12 +133,12 @@ describe("AIAnalysisPanel feedback interaction", () => {
     const diagnosisWithLikelyCauses = createMockDiagnosis({
       problem_observed: "Test diagnosis",
       likely_causes: [{ cause: "Cause 1", plausibility: "high" }],
-      suggested_fix: "Fix it",
+      proposed_fix: "Fix it",
     });
 
     renderWithTooltipProvider(
       <AIAnalysisPanel
-        diagnosis={diagnosisWithLikelyCauses as any}
+        diagnosis={diagnosisWithLikelyCauses}
         isAnalyzing={false}
         sessionId="session-123"
         onSubmitFeedback={onSubmitFeedback}
@@ -162,12 +158,12 @@ describe("AIAnalysisPanel feedback interaction", () => {
     const diagnosisWithLikelyCauses = createMockDiagnosis({
       problem_observed: "Test diagnosis",
       likely_causes: [{ cause: "Cause 1", plausibility: "high" }],
-      suggested_fix: "Fix it",
+      proposed_fix: "Fix it",
     });
 
     renderWithTooltipProvider(
       <AIAnalysisPanel
-        diagnosis={diagnosisWithLikelyCauses as any}
+        diagnosis={diagnosisWithLikelyCauses}
         isAnalyzing={false}
         sessionId="session-123"
         onSubmitFeedback={onSubmitFeedback}
@@ -187,12 +183,12 @@ describe("AIAnalysisPanel feedback interaction", () => {
     const diagnosisWithLikelyCauses = createMockDiagnosis({
       problem_observed: "Test diagnosis",
       likely_causes: [{ cause: "Cause 1", plausibility: "high" }],
-      suggested_fix: "Fix it",
+      proposed_fix: "Fix it",
     });
 
     renderWithTooltipProvider(
       <AIAnalysisPanel
-        diagnosis={diagnosisWithLikelyCauses as any}
+        diagnosis={diagnosisWithLikelyCauses}
         isAnalyzing={false}
         sessionId="session-123"
         onSubmitFeedback={onSubmitFeedback}
@@ -222,12 +218,12 @@ describe("AIAnalysisPanel Open Full Diff interaction", () => {
   it("shows Open Full Diff button when there is a suggestion", () => {
     const diagnosisWithSuggestion = createMockDiagnosis({
       problem_observed: "GPIO not initialized",
-      suggested_fix: "Add pinMode(2, OUTPUT);",
+      proposed_fix: "Add pinMode(2, OUTPUT);",
     });
 
     renderWithTooltipProvider(
       <AIAnalysisPanel
-        diagnosis={diagnosisWithSuggestion as any}
+        diagnosis={diagnosisWithSuggestion}
         isAnalyzing={false}
         originalFirmwareCode="void setup() {}"
       />
@@ -239,12 +235,12 @@ describe("AIAnalysisPanel Open Full Diff interaction", () => {
   it("scrolls to diff preview when Open Full Diff is clicked", () => {
     const diagnosisWithSuggestion = createMockDiagnosis({
       problem_observed: "GPIO not initialized",
-      suggested_fix: "Add pinMode(2, OUTPUT);",
+      proposed_fix: "Add pinMode(2, OUTPUT);",
     });
 
     renderWithTooltipProvider(
       <AIAnalysisPanel
-        diagnosis={diagnosisWithSuggestion as any}
+        diagnosis={diagnosisWithSuggestion}
         isAnalyzing={false}
         originalFirmwareCode="void setup() {}"
       />
@@ -274,7 +270,7 @@ describe("AIAnalysisPanel collapse/expand interactions", () => {
 
     renderWithTooltipProvider(
       <AIAnalysisPanel
-        diagnosis={diagnosis as any}
+        diagnosis={diagnosis}
         isAnalyzing={false}
         originalFirmwareCode="void setup() {}"
       />
@@ -289,12 +285,12 @@ describe("AIAnalysisPanel copy suggestion interaction", () => {
   it("shows copy feedback when suggestion is copied", async () => {
     const diagnosisWithSuggestion = createMockDiagnosis({
       problem_observed: "GPIO not initialized",
-      suggested_fix: "Add pinMode(2, OUTPUT);",
+      proposed_fix: "Add pinMode(2, OUTPUT);",
     });
 
     renderWithTooltipProvider(
       <AIAnalysisPanel
-        diagnosis={diagnosisWithSuggestion as any}
+        diagnosis={diagnosisWithSuggestion}
         isAnalyzing={false}
         originalFirmwareCode="void setup() {}"
       />
@@ -349,11 +345,13 @@ describe("AIAnalysisPanel empty state", () => {
 describe("AIAnalysisPanel with streaming", () => {
   it("handles streaming complete callback", async () => {
     const onStreamingComplete = vi.fn();
-    const streamingClient = {
-      on: vi.fn(),
-      off: vi.fn(),
-      abort: vi.fn(),
-    } as any;
+    const streamingClient: StreamingDebugClient = {
+      reader: new ReadableStream<Uint8Array>().getReader(),
+      onData: vi.fn(),
+      onError: vi.fn(),
+      onComplete: vi.fn(),
+      cancel: vi.fn(),
+    };
 
     const testDiagnosis = createMockDiagnosis({
       problem_observed: "Streaming diagnosis",
@@ -361,7 +359,7 @@ describe("AIAnalysisPanel with streaming", () => {
 
     renderWithTooltipProvider(
       <AIAnalysisPanel
-        diagnosis={testDiagnosis as any}
+        diagnosis={testDiagnosis}
         isAnalyzing={false}
         sessionId="stream-session"
         streamingClient={streamingClient}
@@ -370,13 +368,14 @@ describe("AIAnalysisPanel with streaming", () => {
       />
     );
 
-    // Simulate streaming complete event
-    const onCompleteCallback = streamingClient.on.mock.calls.find(
-      (call: any[]) => call[0] === "complete"
-    )?.[1];
+    const onDataMock = vi.mocked(streamingClient.onData);
+    const onCompleteMock = vi.mocked(streamingClient.onComplete);
+    const dataCb = onDataMock.mock.calls[0]?.[0];
+    const completeCb = onCompleteMock.mock.calls[0]?.[0];
 
-    if (onCompleteCallback) {
-      onCompleteCallback(testDiagnosis);
+    if (dataCb && completeCb) {
+      dataCb({ type: "text", content: JSON.stringify(testDiagnosis) });
+      completeCb();
       await waitFor(() => {
         expect(onStreamingComplete).toHaveBeenCalledWith(testDiagnosis);
       });

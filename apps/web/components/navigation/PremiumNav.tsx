@@ -4,7 +4,6 @@ import {
   Code2,
   FileTerminal,
   FolderOpen,
-  Plus,
   Sparkles,
   Terminal,
 } from "lucide-react";
@@ -40,7 +39,6 @@ interface PremiumNavProps {
   hasUnsavedChanges?: boolean;
   activeTarget: WorkspaceNavTarget;
   onNavigate: (target: WorkspaceNavTarget) => void;
-  onCreateProject?: () => void;
   explorerOpen?: boolean;
   onToggleExplorer?: () => void;
   aiOpen?: boolean;
@@ -53,7 +51,6 @@ export function PremiumNav({
   hasUnsavedChanges = false,
   activeTarget,
   onNavigate,
-  onCreateProject,
   explorerOpen = false,
   onToggleExplorer,
   aiOpen = false,
@@ -116,19 +113,27 @@ export function PremiumNav({
         })}
       </div>
 
-      {onCreateProject && (
+      {onToggleAi && (
         <Tooltip delayDuration={300}>
           <TooltipTrigger asChild>
             <button
               type="button"
-              onClick={onCreateProject}
-              aria-label="Create project"
-              className="flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={onToggleAi}
+              aria-label={aiOpen ? "Collapse AI Diagnostics" : "Open AI Diagnostics"}
+              aria-pressed={aiOpen}
+              className={cn(
+                "flex h-9 w-9 items-center justify-center rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                aiOpen
+                  ? "bg-background text-foreground shadow-sm"
+                  : "text-muted-foreground hover:bg-background/80 hover:text-foreground"
+              )}
             >
-              <Plus className="h-4 w-4" />
+              <Sparkles className="h-4 w-4" />
             </button>
           </TooltipTrigger>
-          <TooltipContent side="right">Create project</TooltipContent>
+          <TooltipContent side="right">
+            {aiOpen ? "Collapse AI Diagnostics" : "Open AI Diagnostics"}
+          </TooltipContent>
         </Tooltip>
       )}
 
@@ -160,28 +165,6 @@ export function PremiumNav({
               />
             </TooltipTrigger>
             <TooltipContent side="right">Unsaved changes</TooltipContent>
-          </Tooltip>
-        )}
-
-        {onToggleAi && (
-          <Tooltip>
-            <TooltipTrigger asChild>
-              <button
-                type="button"
-                onClick={onToggleAi}
-                aria-label="AI diagnostics"
-                aria-pressed={aiOpen}
-                className={cn(
-                  "flex h-9 w-9 items-center justify-center rounded-lg transition-colors",
-                  aiOpen
-                    ? "bg-background text-foreground shadow-sm"
-                    : "text-muted-foreground hover:bg-background hover:text-foreground"
-                )}
-              >
-                <Sparkles className="h-4 w-4" />
-              </button>
-            </TooltipTrigger>
-            <TooltipContent side="right">AI diagnostics</TooltipContent>
           </Tooltip>
         )}
       </div>

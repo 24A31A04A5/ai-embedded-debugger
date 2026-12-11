@@ -25,6 +25,8 @@ import {
   type DebugSessionSummary,
   type FeedbackResponse,
   type BoardType,
+  type VerifyCapabilitiesResponse,
+  type VerifyDiagnostic,
 } from "@/lib/api-client";
 import {
   WorkspaceHeader,
@@ -33,6 +35,7 @@ import {
   DiagnosticTabs,
   CodeDiffPreview,
   WorkspaceFooter,
+  type SaveState,
   type Project,
   type DiagnosticTab,
 } from "@/components/workspace";
@@ -44,9 +47,13 @@ import {
   type WorkspaceNavTarget,
 } from "@/components/navigation/PremiumNav";
 import { CreateProjectDialog } from "@/components/workspace/CreateProjectDialog";
+import { DeleteProjectDialog } from "@/components/workspace/DeleteProjectDialog";
+import { SaveAsDialog, type SaveDialogMode } from "@/components/workspace/SaveAsDialog";
+import { UnsavedChangesDialog } from "@/components/workspace/UnsavedChangesDialog";
 import { AIAnalysisPanel, type DiagnosisResult } from "@/components/ai";
 import { VoiceModeDialog } from "@/components/ai/VoiceModeDialog";
 import { useCodeHistory } from "@/components/ai/diff-types";
+import { downloadTextFile, saveToComputerWithPicker } from "@/lib/file-download";
 import { computeSimpleHash } from "@/lib/hash-utils";
 import { generateUnifiedDiff, formatUnifiedDiff } from "@/lib/diff-utils";
 import { getProjectFileType } from "@/lib/project-files";
@@ -89,7 +96,7 @@ function Toast({
       </span>
       <button
         onClick={onClose}
-        className="ml-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-white/5"
+        className="ml-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:text-foreground hover:bg-accent"
         aria-label="Close notification"
       >
         <X className="h-3.5 w-3.5" />
@@ -102,9 +109,14 @@ function Toast({
    Workspace Page Root
    ──────────────────────────────────────────────────────────── */
 
+const STORAGE_PROJECT_KEY = "embediq.activeProjectId";
+const STORAGE_BOARD_KEY = "embediq.selectedBoard";
+const fileStorageKey = (projectId: string) => `embediq.activeFileId.${projectId}`;
+const VERIFIABLE_EXTENSIONS = [".ino", ".c", ".cpp", ".cc", ".cxx", ".h", ".hpp"];
+
 export default function WorkspacePage() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [aiPanelOpen, setAiPanelOpen] = useState(true);
+  const [aiPanelOpen, setAiPanelOpen] = useState(false);
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [isDiagnosticsCollapsed, setIsDiagnosticsCollapsed] = useState(false);
   const [isWideLayout, setIsWideLayout] = useState(false);
@@ -158,8 +170,24 @@ export default function WorkspacePage() {
   const [files, setFiles] = useState<ProjectFileMetadata[]>([]);
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveStatus, setSaveStatus] = useState<SaveState>("idle");
+  const [saveDialogOpen, setSaveDialogOpen] = useState(false);
+  const [saveDialogMode, setSaveDialogMode] = useState<SaveDialogMode>("save-as");
+  const [projectToDelete, setProjectToDelete] = useState<Project | null>(null);
+  const [pendingProjectAction, setPendingProjectAction] = useState<
+    { type: "switch"; projectId: string } | { type: "create" } | null
+  >(null);
+  const [isVerifying, setIsVerifying] = useState(false);
+  const [verifyDiagnostics, setVerifyDiagnostics] = useState<VerifyDiagnostic[]>([]);
+  const [verifySummary, setVerifySummary] = useState<string | null>(null);
+  const [verifyStatusMessage, setVerifyStatusMessage] = useState<string | null>(null);
+  const [verifyCapabilities, setVerifyCapabilities] =
+    useState<VerifyCapabilitiesResponse | null>(null);
   const fileListRequestIdRef = useRef(0);
   const isAnalyzingRef = useRef(false);
+  const restoredFileProjectRef = useRef<string | null>(null);
+  const activeProjectIdRef = useRef<string | null>(null);
 
   // Diff Preview State (for AI suggested fixes)
   const [showDiffPreview, setShowDiffPreview] = useState(false);
@@ -167,11 +195,13 @@ export default function WorkspacePage() {
   const [userDismissedDiff, setUserDismissedDiff] = useState(false);
   // Track the source filename for the current diff suggestion (detects staleness)
   const [diffSourceFileName, setDiffSourceFileName] = useState<string | null>(null);
+  const [fixApplied, setFixApplied] = useState(false);
   const originalCodeRef = useRef("");
   const applyFixActionRef = useRef<(() => void) | null>(null);
   const pendingApplyRef = useRef(false);
   const [hasGuardedApplyAction, setHasGuardedApplyAction] = useState(false);
   const diagnosticsPanelRef = useRef<ImperativePanelHandle | null>(null);
+  const aiPanelRef = useRef<ImperativePanelHandle | null>(null);
 
   // Toast
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null);
@@ -200,6 +230,16 @@ export default function WorkspacePage() {
     }
   }, [diagnosticsPanelRef, isDiagnosticsCollapsed]);
 
+  useEffect(() => {
+    const panel = aiPanelRef.current;
+    if (!panel) return;
+    if (aiPanelOpen) {
+      panel.expand(32);
+    } else {
+      panel.collapse();
+    }
+  }, [aiPanelOpen]);
+
   // Per-file code history using useCodeHistory hook
   // Always call the hook, but only use it when activeFileName is set
   const defaultHistory = useCodeHistory({
@@ -211,17 +251,42 @@ export default function WorkspacePage() {
   // Use history when we have a filename, otherwise use empty default
   const firmwareHistory = activeFileName ? defaultHistory : null;
   const setEditorCode = defaultHistory.setCode;
+  const setEditorCodeRef = useRef(setEditorCode);
+  setEditorCodeRef.current = setEditorCode;
 
   // Current firmware code from history
   const firmwareCode = firmwareHistory?.currentCode ?? "";
 
-  // Load projects on initial mount
+  // Load projects on initial mount and restore saved project/board/capabilities
   useEffect(() => {
+    try {
+      const savedBoard = window.localStorage.getItem(STORAGE_BOARD_KEY) as BoardType | null;
+      if (savedBoard) {
+        setSelectedBoard(savedBoard);
+      }
+    } catch {
+      // Ignore storage access failures in private/test environments
+    }
+
+    api.getVerifyCapabilities?.().then(setVerifyCapabilities).catch(() => null);
+
     async function loadProjects() {
       try {
-        const data = await api.getProjects();
+        const data = (await api.getProjects()) as Project[];
         if (data.length > 0) {
-          data[0].active = true;
+          let savedProjectId: string | null = null;
+          try {
+            savedProjectId = window.localStorage.getItem(STORAGE_PROJECT_KEY);
+          } catch {
+            savedProjectId = null;
+          }
+          const matched = savedProjectId
+            ? data.find((project) => project.id === savedProjectId)
+            : undefined;
+          const targetId = matched ? matched.id : data[0].id;
+          for (const project of data) {
+            project.active = project.id === targetId;
+          }
         }
         setProjects(data);
       } catch (e) {
@@ -233,7 +298,18 @@ export default function WorkspacePage() {
     loadProjects();
   }, [api]);
 
+  const handleBoardChange = useCallback((board: BoardType) => {
+    setSelectedBoard(board);
+    setVerifyStatusMessage(null);
+    try {
+      window.localStorage.setItem(STORAGE_BOARD_KEY, board);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
   const activeProject = projects.find((p) => p.active);
+  activeProjectIdRef.current = activeProject?.id ?? null;
 
   const handleWorkspaceNavigate = useCallback(
     (target: WorkspaceNavTarget) => {
@@ -275,33 +351,92 @@ export default function WorkspacePage() {
     setActiveNavTarget(tab === "compiler" ? "compiler" : "serial");
   }, []);
 
+  // Clear all per-project editor, file, diagnostic, and session buffers cleanly
+  const clearWorkspaceBuffers = useCallback(() => {
+    setFiles([]);
+    setSessions([]);
+    setSelectedFileId(null);
+    setActiveFileName(undefined);
+    setEditorCodeRef.current("", "manual_edit", { isAIFix: false });
+    originalCodeRef.current = "";
+    setCompilerOutput("");
+    setVerifyDiagnostics([]);
+    setVerifySummary(null);
+    setVerifyStatusMessage(null);
+    setSerialLogs("");
+    setSerialLogSources([]);
+    setDiagnosis(null);
+    setAnalysisError(null);
+    setFeedback(null);
+    setActiveSessionId(null);
+    setFirmwareCodeAnalyzed("");
+    setShowDiffPreview(false);
+    setUserDismissedDiff(false);
+    setDiffSourceFileName(null);
+    setFixApplied(false);
+    setSaveStatus("idle");
+  }, []);
+
   // Load files and sessions when active project changes
   useEffect(() => {
     if (!activeProject) {
-      setFiles([]);
-      setSessions([]);
-      setSelectedFileId(null);
-      setActiveSessionId(null);
-      setDiagnosis(null);
-      setAnalysisError(null);
-      setFeedback(null);
-      setShowDiffPreview(false);
-      setUserDismissedDiff(false);
-      setDiffSourceFileName(null);
+      clearWorkspaceBuffers();
+      restoredFileProjectRef.current = null;
       return;
     }
 
+    try {
+      window.localStorage.setItem(STORAGE_PROJECT_KEY, activeProject.id);
+    } catch {
+      // Ignore storage errors
+    }
+
     let cancelled = false;
+    const projectIdForEffect = activeProject.id;
     const fileRequestId = ++fileListRequestIdRef.current;
     async function loadProjectData() {
       try {
         const [filesData, sessionsData] = await Promise.all([
-          api.listFiles(activeProject!.id),
-          api.listSessions(activeProject!.id),
+          api.listFiles(projectIdForEffect),
+          api.listSessions(projectIdForEffect),
         ]);
-        if (!cancelled) {
+        if (!cancelled && activeProjectIdRef.current === projectIdForEffect) {
           if (fileListRequestIdRef.current === fileRequestId) {
             setFiles(filesData);
+            if (restoredFileProjectRef.current !== projectIdForEffect) {
+              restoredFileProjectRef.current = projectIdForEffect;
+              let savedFileId: string | null = null;
+              try {
+                savedFileId = window.localStorage.getItem(fileStorageKey(projectIdForEffect));
+              } catch {
+                savedFileId = null;
+              }
+              const savedCodeFile = savedFileId
+                ? filesData.find((f) => f.id === savedFileId && f.file_type === "code")
+                : undefined;
+              if (savedCodeFile) {
+                try {
+                  const contentRes = await api.getFileContent(
+                    projectIdForEffect,
+                    savedCodeFile.id
+                  );
+                  if (
+                    !cancelled &&
+                    fileListRequestIdRef.current === fileRequestId &&
+                    activeProjectIdRef.current === projectIdForEffect
+                  ) {
+                    setSelectedFileId(savedCodeFile.id);
+                    setActiveFileName(contentRes.metadata.filename);
+                    setEditorCodeRef.current(contentRes.content, "manual_edit", { isAIFix: false });
+                    originalCodeRef.current = contentRes.content;
+                    setFixApplied(false);
+                    setSaveStatus("saved");
+                  }
+                } catch {
+                  // Ignore restore failure if file is unavailable
+                }
+              }
+            }
           }
           setSessions(sessionsData);
         }
@@ -314,11 +449,34 @@ export default function WorkspacePage() {
       cancelled = true;
       fileListRequestIdRef.current += 1;
     };
-  }, [activeProject, api]);
+  }, [activeProject, api, clearWorkspaceBuffers]);
+
+  const executeProjectSwitch = useCallback(
+    (id: string) => {
+      try {
+        window.localStorage.setItem(STORAGE_PROJECT_KEY, id);
+      } catch {
+        // Ignore storage errors
+      }
+      restoredFileProjectRef.current = null;
+      clearWorkspaceBuffers();
+      setProjects((current) => current.map((p) => ({ ...p, active: p.id === id })));
+      setActiveNavTarget("workspace");
+    },
+    [clearWorkspaceBuffers]
+  );
 
   // Project Actions
   const handleCreateProject = async (name: string, description?: string) => {
     const newProject = await api.createProject(name, description);
+    try {
+      window.localStorage.setItem(STORAGE_PROJECT_KEY, newProject.id);
+    } catch {
+      // Ignore storage errors
+    }
+    // Strict project isolation: never carry previous project's buffers, tabs, or AI results into a newly created project
+    restoredFileProjectRef.current = newProject.id;
+    clearWorkspaceBuffers();
     setProjects((currentProjects) => [
       { ...newProject, active: true },
       ...currentProjects.map((project) => ({ ...project, active: false })),
@@ -327,10 +485,72 @@ export default function WorkspacePage() {
     showToast(`Created ${newProject.name}`, "success");
   };
 
+  const requestCreateProject = useCallback(() => {
+    const dirtyNow =
+      Boolean(activeProject) &&
+      (Boolean(activeFileName) || Boolean(firmwareCode.trim())) &&
+      firmwareCode !== originalCodeRef.current;
+    if (dirtyNow) {
+      setPendingProjectAction({ type: "create" });
+      return;
+    }
+    setCreateProjectDialogOpen(true);
+  }, [activeFileName, activeProject, firmwareCode]);
+
   const handleSelectProject = (id: string) => {
-    setProjects(projects.map((p) => ({ ...p, active: p.id === id })));
-    setActiveNavTarget("workspace");
+    if (id === activeProject?.id) return;
+    const dirtyNow =
+      (Boolean(activeFileName) || Boolean(firmwareCode.trim())) &&
+      firmwareCode !== originalCodeRef.current;
+    if (dirtyNow) {
+      setPendingProjectAction({ type: "switch", projectId: id });
+      return;
+    }
+    executeProjectSwitch(id);
   };
+
+  const handleConfirmDeleteProject = useCallback(
+    async (projectId: string) => {
+      const target = projects.find((p) => p.id === projectId);
+      await api.deleteProject(projectId);
+
+      try {
+        window.localStorage.removeItem(fileStorageKey(projectId));
+        if (window.localStorage.getItem(STORAGE_PROJECT_KEY) === projectId) {
+          window.localStorage.removeItem(STORAGE_PROJECT_KEY);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+
+      const remaining = projects.filter((p) => p.id !== projectId);
+      const deletingActive = activeProject?.id === projectId;
+
+      if (deletingActive) {
+        clearWorkspaceBuffers();
+        restoredFileProjectRef.current = null;
+        const nextProject = remaining[0];
+        if (nextProject) {
+          try {
+            window.localStorage.setItem(STORAGE_PROJECT_KEY, nextProject.id);
+          } catch {
+            // Ignore storage errors
+          }
+          setProjects(remaining.map((p, index) => ({ ...p, active: index === 0 })));
+        } else {
+          setProjects([]);
+        }
+      } else {
+        setProjects(remaining);
+      }
+
+      showToast(
+        `Deleted project ${target?.name ?? projectId}`,
+        "success"
+      );
+    },
+    [activeProject?.id, api, clearWorkspaceBuffers, projects, showToast]
+  );
 
   // Upload handler
   const handleUpload = useCallback(
@@ -363,7 +583,10 @@ export default function WorkspacePage() {
         fileListRequestIdRef.current += 1;
         setFiles((prev) => [
           uploaded,
-          ...prev.filter((existing) => existing.id !== uploaded.id),
+          ...prev.filter(
+            (existing) =>
+              existing.id !== uploaded.id && existing.filename !== uploaded.filename
+          ),
         ]);
 
         if (uploaded.file_type === "code") {
@@ -387,7 +610,15 @@ export default function WorkspacePage() {
           setActiveFileName(uploaded.filename);
           setEditorCode(content, "manual_edit", { isAIFix: false });
           originalCodeRef.current = content;
+          setVerifyDiagnostics([]);
+          setVerifySummary(null);
+          setVerifyStatusMessage(null);
           setActiveNavTarget("editor");
+          try {
+            window.localStorage.setItem(fileStorageKey(activeProject.id), uploaded.id);
+          } catch {
+            // Ignore storage errors
+          }
         } else {
           setSelectedFileId(uploaded.id);
           const looksLikeCompiler =
@@ -455,7 +686,16 @@ export default function WorkspacePage() {
           setActiveFileName(metadata.filename);
           setEditorCode(content, "manual_edit", { isAIFix: false });
           originalCodeRef.current = content;
+          setFixApplied(false);
+          setVerifyDiagnostics([]);
+          setVerifySummary(null);
+          setVerifyStatusMessage(null);
           setActiveNavTarget("editor");
+          try {
+            window.localStorage.setItem(fileStorageKey(activeProject.id), fileId);
+          } catch {
+            // Ignore storage errors
+          }
         } else {
           setSelectedFileId(fileId);
           const looksLikeCompiler =
@@ -500,7 +740,14 @@ export default function WorkspacePage() {
       try {
         await api.deleteFile(activeProject.id, fileId);
         setFiles((prev) => prev.filter((f) => f.id !== fileId));
-        if (selectedFileId === fileId) setSelectedFileId(null);
+        if (selectedFileId === fileId) {
+          setSelectedFileId(null);
+          try {
+            window.localStorage.removeItem(fileStorageKey(activeProject.id));
+          } catch {
+            // Ignore storage errors
+          }
+        }
         showToast("File deleted", "success");
       } catch (e) {
         console.error("Failed to delete file", e);
@@ -525,6 +772,7 @@ export default function WorkspacePage() {
     }
 
     isAnalyzingRef.current = true;
+    setAiPanelOpen(true);
     setIsAnalyzing(true);
     setAnalysisError(null);
     setDiagnosis(null);
@@ -536,6 +784,7 @@ export default function WorkspacePage() {
     setShowDiffPreview(false);
     setUserDismissedDiff(false);
     setDiffSourceFileName(null);
+    setFixApplied(false);
 
     try {
       const session = await api.createSession(
@@ -601,6 +850,7 @@ export default function WorkspacePage() {
       setShowDiffPreview(false);
       setUserDismissedDiff(false);
       setDiffSourceFileName(null);
+      setFixApplied(false);
 
       try {
         const [sessionData, feedbackData] = await Promise.all([
@@ -639,10 +889,7 @@ export default function WorkspacePage() {
             setActiveNavTarget("serial");
           }
           originalCodeRef.current = loadedCode;
-          // Use a ref to track that we're loading from session
-          if (firmwareHistory) {
-            firmwareHistory.setCode(loadedCode, "manual_edit", { isAIFix: false });
-          }
+          setEditorCode(loadedCode, "manual_edit", { isAIFix: false });
         }
 
         const aiMsg = sessionData.messages.find((m) => m.role === "assistant");
@@ -854,6 +1101,9 @@ export default function WorkspacePage() {
     if (firmwareHistory) {
       firmwareHistory.applyFix(suggestedCode, "AI suggested fix");
     }
+    setFixApplied(true);
+    setShowDiffPreview(false);
+    setUserDismissedDiff(true);
     setDiffSourceFileName(null); // Reset - new code is now the source
     showToast("Fix applied successfully", "success");
   }, [firmwareHistory, showToast]);
@@ -899,19 +1149,290 @@ export default function WorkspacePage() {
     return null;
   }, [firmwareHistory]);
 
-  const handleSaveLocal = useCallback(() => {
-    if (!firmwareCode) return;
-    const blob = new Blob([firmwareCode], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = activeFileName || "sketch.ino";
-    document.body.appendChild(anchor);
-    anchor.click();
-    document.body.removeChild(anchor);
-    URL.revokeObjectURL(url);
-    showToast("Downloaded a local copy. Project save is not available.", "success");
+  const persistCodeToProject = useCallback(
+    async ({
+      requestedFilename,
+      forceNewFile = false,
+    }: {
+      requestedFilename?: string;
+      forceNewFile?: boolean;
+    } = {}): Promise<boolean> => {
+      if (!activeProject) {
+        showToast("Select or create a project before saving.", "error");
+        return false;
+      }
+      if (!firmwareCode.trim()) {
+        showToast("Cannot save an empty file to the project.", "error");
+        return false;
+      }
+
+      const targetProjectId = activeProject.id;
+      const targetProjectName = activeProject.name;
+      const resolvedFilename = requestedFilename?.trim() || activeFileName;
+      if (!resolvedFilename) {
+        setSaveDialogMode("name-new");
+        setSaveDialogOpen(true);
+        return false;
+      }
+
+      const matchingExisting = forceNewFile
+        ? undefined
+        : files.find(
+            (file) =>
+              file.project_id === targetProjectId &&
+              ((selectedFileId && file.id === selectedFileId && file.file_type === "code") ||
+                (file.file_type === "code" && file.filename === resolvedFilename))
+          );
+      const existingFileId = matchingExisting?.id ?? null;
+
+      setIsSaving(true);
+      setSaveStatus("saving");
+      try {
+        const saved =
+          existingFileId && api.updateFile
+            ? await api.updateFile(
+                targetProjectId,
+                existingFileId,
+                firmwareCode,
+                resolvedFilename
+              )
+            : await api.uploadFile(
+                targetProjectId,
+                new File([firmwareCode], resolvedFilename, { type: "text/plain" })
+              );
+
+        if (activeProjectIdRef.current !== targetProjectId) {
+          return true;
+        }
+
+        setFiles((prev) => [
+          saved,
+          ...prev.filter(
+            (existing) =>
+              existing.id !== saved.id && existing.filename !== saved.filename
+          ),
+        ]);
+        setSelectedFileId(saved.id);
+        setActiveFileName(saved.filename);
+        originalCodeRef.current = firmwareCode;
+        setSaveStatus("saved");
+        try {
+          window.localStorage.setItem(fileStorageKey(targetProjectId), saved.id);
+        } catch {
+          // Ignore storage errors
+        }
+        showToast(`Saved to EmbedIQ → ${targetProjectName} / ${saved.filename}`, "success");
+        return true;
+      } catch (e) {
+        console.error("Failed to save file to project", e);
+        setSaveStatus("error");
+        const msg =
+          e instanceof Error ? e.message : "Failed to save file to project.";
+        showToast(msg, "error");
+        return false;
+      } finally {
+        setIsSaving(false);
+      }
+    },
+    [activeFileName, activeProject, api, files, firmwareCode, selectedFileId, showToast]
+  );
+
+  const handleSaveProject = useCallback(async () => {
+    await persistCodeToProject();
+  }, [persistCodeToProject]);
+
+  const handleOpenSaveAs = useCallback(() => {
+    if (!firmwareCode.trim()) {
+      showToast("Open or write code before running Save As.", "error");
+      return;
+    }
+    setSaveDialogMode("save-as");
+    setSaveDialogOpen(true);
+  }, [firmwareCode, showToast]);
+
+  const handleSaveAsToProject = useCallback(
+    async (newFilename: string) => {
+      const ok = await persistCodeToProject({
+        requestedFilename: newFilename,
+        forceNewFile: true,
+      });
+      if (!ok) {
+        throw new Error("Could not save new file to project.");
+      }
+    },
+    [persistCodeToProject]
+  );
+
+  const handleSaveAsToComputer = useCallback(
+    async (newFilename: string) => {
+      const result = await saveToComputerWithPicker(newFilename, firmwareCode);
+      if (result.status === "saved") {
+        showToast(`Saved ${result.filename} to your computer`, "success");
+      } else if (result.status === "downloaded") {
+        showToast(`Downloaded ${result.filename} to computer`, "success");
+      }
+    },
+    [firmwareCode, showToast]
+  );
+
+  const handleDownloadCurrentFile = useCallback(() => {
+    if (!firmwareCode.trim() && !activeFileName) {
+      showToast("Open or write a file before downloading.", "error");
+      return;
+    }
+    const targetName = activeFileName || "sketch.ino";
+    downloadTextFile(targetName, firmwareCode);
+    showToast(`Downloaded ${targetName} to computer`, "success");
   }, [activeFileName, firmwareCode, showToast]);
+
+  const handleDownloadProjectFile = useCallback(
+    async (fileId: string) => {
+      if (!activeProject) return;
+      if (fileId === selectedFileId && activeFileName) {
+        downloadTextFile(activeFileName, firmwareCode);
+        showToast(`Downloaded ${activeFileName} to computer`, "success");
+        return;
+      }
+      try {
+        const res = await api.getFileContent(activeProject.id, fileId);
+        downloadTextFile(res.metadata.filename, res.content);
+        showToast(`Downloaded ${res.metadata.filename} to computer`, "success");
+      } catch (e) {
+        console.error("Failed to download file", e);
+        showToast("Failed to download file from project", "error");
+      }
+    },
+    [activeFileName, activeProject, api, firmwareCode, selectedFileId, showToast]
+  );
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const key = event.key.toLowerCase();
+      if (key !== "s") return;
+      event.preventDefault();
+      if (event.shiftKey) {
+        handleOpenSaveAs();
+      } else {
+        void handleSaveProject();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleOpenSaveAs, handleSaveProject]);
+
+  const activeVerifyExtension = activeFileName
+    ? VERIFIABLE_EXTENSIONS.some((ext) => activeFileName.toLowerCase().endsWith(ext))
+    : false;
+  const boardVerifyCapability = useMemo(
+    () =>
+      selectedBoard && verifyCapabilities
+        ? verifyCapabilities.boards.find((b) => b.board_type === selectedBoard)
+        : undefined,
+    [selectedBoard, verifyCapabilities]
+  );
+  const canVerify = Boolean(
+    activeProject &&
+      selectedBoard &&
+      firmwareCode.trim() &&
+      (!activeFileName || activeVerifyExtension) &&
+      (boardVerifyCapability ? boardVerifyCapability.supported : true)
+  );
+  const verifyDisabledReason = !activeProject
+    ? "Select or create a project before verifying."
+    : !firmwareCode.trim()
+      ? "Open or write source code before verifying."
+      : activeFileName && !activeVerifyExtension
+        ? `Verification supports .ino, .c, .cpp, and .h files (${activeFileName} is unsupported).`
+        : !selectedBoard
+          ? "Select a target board (Arduino Uno, Arduino Mega, or ESP32) to verify."
+          : boardVerifyCapability && !boardVerifyCapability.supported
+            ? boardVerifyCapability.reason ||
+              `Verification unavailable for ${selectedBoard} on this server.`
+            : undefined;
+
+  const handleVerify = useCallback(async () => {
+    if (!activeProject || !selectedBoard || !firmwareCode.trim()) {
+      showToast(
+        verifyDisabledReason || "Select a project, board, and source file first.",
+        "error"
+      );
+      return;
+    }
+
+    setIsVerifying(true);
+    setVerifyStatusMessage("Verifying...");
+    try {
+      const result = await api.verifyProject(activeProject.id, {
+        board_type: selectedBoard,
+        filename: activeFileName || "sketch.ino",
+        content: firmwareCode,
+      });
+
+      setCompilerOutput(result.compiler_output);
+      setVerifyDiagnostics(result.diagnostics);
+      setDiagnosticTab("compiler");
+      setIsDiagnosticsCollapsed(false);
+
+      if (!result.available || !result.supported) {
+        const reason =
+          result.unavailable_reason ||
+          "Compiler verification is unavailable for this target.";
+        setVerifySummary(reason);
+        setVerifyStatusMessage("Verify unavailable");
+        showToast(reason, "error");
+        return;
+      }
+
+      const elapsedSec = (result.duration_ms / 1000).toFixed(1);
+      if (result.success) {
+        const warningCount = result.diagnostics.filter(
+          (diag) => diag.severity === "warning"
+        ).length;
+        const sizeLabel =
+          typeof result.program_bytes === "number"
+            ? ` · ${result.program_bytes} B program`
+            : "";
+        setVerifySummary(
+          `Verify passed (${result.toolchain ?? "compiler"} · ${result.fqbn ?? result.board_type}${sizeLabel}${
+            warningCount > 0 ? ` · ${warningCount} warnings` : ""
+          })`
+        );
+        setVerifyStatusMessage(`Verify passed (${elapsedSec}s)`);
+        showToast(`Verification passed (${elapsedSec}s)`, "success");
+      } else {
+        const errorCount = result.diagnostics.filter(
+          (diag) => diag.severity === "error"
+        ).length;
+        const summaryLabel =
+          errorCount > 0
+            ? `Verify failed (${errorCount} error${errorCount === 1 ? "" : "s"})`
+            : "Verify failed";
+        setVerifySummary(
+          `${summaryLabel} (${result.toolchain ?? "compiler"} · ${result.fqbn ?? result.board_type})`
+        );
+        setVerifyStatusMessage(summaryLabel);
+        showToast("Compiler verification failed — inspect Console diagnostics", "error");
+      }
+    } catch (e) {
+      console.error("Compiler verification failed", e);
+      const msg =
+        e instanceof Error ? e.message : "Failed to verify source code.";
+      setVerifySummary(msg);
+      setVerifyStatusMessage("Verify error");
+      showToast(msg, "error");
+    } finally {
+      setIsVerifying(false);
+    }
+  }, [
+    activeFileName,
+    activeProject,
+    api,
+    firmwareCode,
+    selectedBoard,
+    showToast,
+    verifyDisabledReason,
+  ]);
 
   const handleOpenSerialMonitor = useCallback(() => {
     setDiagnosticTab("monitor");
@@ -929,14 +1450,25 @@ export default function WorkspacePage() {
   const handleRevert = useCallback(() => {
     if (!firmwareHistory) return;
     firmwareHistory.setCode(originalCodeRef.current, "revert");
+    setFixApplied(false);
     setDiffSourceFileName(null);
     showToast("Restored the original file contents", "success");
   }, [firmwareHistory, showToast]);
 
-  const codeTabs = files
-    .filter((file) => file.file_type === "code")
-    .map((file) => ({ id: file.id, filename: file.filename }));
-  const isDirty = Boolean(activeFileName) && firmwareCode !== originalCodeRef.current;
+  const codeTabs = useMemo(() => {
+    const byFilename = new Map<string, { id: string; filename: string }>();
+    for (const file of files) {
+      if (file.file_type !== "code") continue;
+      const existing = byFilename.get(file.filename);
+      if (!existing || file.id === selectedFileId) {
+        byFilename.set(file.filename, { id: file.id, filename: file.filename });
+      }
+    }
+    return Array.from(byFilename.values());
+  }, [files, selectedFileId]);
+  const isDirty =
+    (Boolean(activeFileName) || Boolean(firmwareCode.trim())) &&
+    firmwareCode !== originalCodeRef.current;
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-background">
@@ -948,7 +1480,8 @@ export default function WorkspacePage() {
         activeProject={activeProject}
         projects={projects}
         onSelectProject={handleSelectProject}
-        onCreateProject={() => setCreateProjectDialogOpen(true)}
+        onCreateProject={requestCreateProject}
+        onDeleteProject={(project) => setProjectToDelete(project)}
         sessions={sessions}
         activeSessionId={activeSessionId}
         onSelectSession={handleSelectSession}
@@ -959,13 +1492,22 @@ export default function WorkspacePage() {
         hasDiagnosis={Boolean(diagnosis)}
         onOpenVoiceMode={() => setVoiceModeOpen(true)}
         selectedBoard={selectedBoard}
-        onBoardChange={setSelectedBoard}
+        onBoardChange={handleBoardChange}
         isUploading={isUploading}
         onUploadFile={handleUpload}
         serialConnection={serialConnectionState}
         onOpenSerialMonitor={handleOpenSerialMonitor}
-        onSave={handleSaveLocal}
-        canSave={Boolean(firmwareCode)}
+        onSave={handleSaveProject}
+        canSave={Boolean(activeProject && firmwareCode.trim())}
+        isSaving={isSaving}
+        onSaveAs={handleOpenSaveAs}
+        canSaveAs={Boolean(firmwareCode.trim())}
+        onDownload={handleDownloadCurrentFile}
+        canDownload={Boolean(firmwareCode.trim() || activeFileName)}
+        onVerify={handleVerify}
+        canVerify={canVerify}
+        isVerifying={isVerifying}
+        verifyDisabledReason={verifyDisabledReason}
         canUndo={firmwareHistory?.canUndo ?? false}
         canRedo={firmwareHistory?.canRedo ?? false}
         onUndo={handleUndoFix}
@@ -979,7 +1521,44 @@ export default function WorkspacePage() {
         canApplyFix={Boolean(diffData)}
         onApplyFix={handleToolbarApply}
         onToggleDiagnostics={() => setIsDiagnosticsCollapsed((collapsed) => !collapsed)}
+        aiPanelOpen={aiPanelOpen}
+        onToggleAiPanel={() => setAiPanelOpen((open) => !open)}
       />
+
+      {/* Mobile Drawer for AI Diagnostics */}
+      {!isWideLayout && (
+        <Sheet open={aiPanelOpen} onOpenChange={setAiPanelOpen}>
+          <SheetContent
+            side="right"
+            className="w-[92vw] max-w-md border-border bg-background p-0"
+          >
+            <SheetHeader className="sr-only">
+              <SheetTitle>AI Diagnostic Intelligence</SheetTitle>
+            </SheetHeader>
+            <AIAnalysisPanel
+              diagnosis={diagnosis}
+              isAnalyzing={isAnalyzing}
+              sessionId={activeSessionId}
+              feedback={feedback}
+              onSubmitFeedback={handleSubmitFeedback}
+              error={analysisError}
+              onRetry={handleAnalyze}
+              activeFileName={activeFileName}
+              originalFirmwareCode={firmwareCodeAnalyzed}
+              onAnalyze={handleAnalyze}
+              canAnalyze={canAnalyze}
+              analyzeDisabledReason={analyzeDisabledReason}
+              onPreviewFix={handlePreviewFix}
+              canPreviewFix={Boolean(diffData)}
+              onApplyFix={handleToolbarApply}
+              canApplyFix={Boolean(diffData)}
+              onExplain={handleExplain}
+              embedDiffPreview={false}
+              onToggleCollapse={() => setAiPanelOpen(false)}
+            />
+          </SheetContent>
+        </Sheet>
+      )}
 
       {/* Mobile Drawer for Explorer */}
       <Sheet open={mobileSidebarOpen} onOpenChange={setMobileSidebarOpen}>
@@ -1001,6 +1580,7 @@ export default function WorkspacePage() {
               }
             }}
             onDeleteFile={handleDeleteFile}
+            onDownloadFile={handleDownloadProjectFile}
             sessions={sessions}
             activeSessionId={activeSessionId}
             onSelectSession={(id) => {
@@ -1021,7 +1601,6 @@ export default function WorkspacePage() {
             hasUnsavedChanges={isDirty}
             activeTarget={activeNavTarget}
             onNavigate={handleWorkspaceNavigate}
-            onCreateProject={() => setCreateProjectDialogOpen(true)}
             explorerOpen={sidebarOpen}
             onToggleExplorer={() => setSidebarOpen((open) => !open)}
             aiOpen={aiPanelOpen}
@@ -1037,6 +1616,7 @@ export default function WorkspacePage() {
               onUpload={handleUpload}
               onSelectFile={handleSelectFile}
               onDeleteFile={handleDeleteFile}
+              onDownloadFile={handleDownloadProjectFile}
               sessions={sessions}
               activeSessionId={activeSessionId}
               onSelectSession={handleSelectSession}
@@ -1072,14 +1652,19 @@ export default function WorkspacePage() {
             </Button>
           </div>
         ) : (
-          <div className="flex flex-col flex-1 overflow-hidden">
+          <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             {showDiffPreview && diffData && (
               <div
-                className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+                className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
                 role="dialog"
+                aria-modal="true"
                 aria-label="Fix preview"
+                onClick={handleCloseDiffPreview}
               >
-                <div className="flex h-[min(78vh,720px)] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-border bg-background shadow-xl">
+                <div
+                  className="relative flex h-[min(78vh,720px)] w-full max-w-5xl flex-col overflow-hidden rounded-xl border border-border bg-background shadow-xl"
+                  onClick={(event) => event.stopPropagation()}
+                >
                   <CodeDiffPreview
                     originalCode={diffData.originalCode}
                     suggestedCode={diffData.suggestedCode}
@@ -1089,12 +1674,12 @@ export default function WorkspacePage() {
                     isFullFileReplacement={diffData.isFullFileReplacement}
                     currentCode={firmwareCode}
                     onApplyFix={handleApplyFix}
-                    fixApplied={false}
+                    fixApplied={fixApplied}
                     onUndoFix={handleUndoFix}
                     onRedoFix={handleRedoFix}
                     canUndo={firmwareHistory?.canUndo ?? false}
                     canRedo={firmwareHistory?.canRedo ?? false}
-                    suggestedCodeHash={computeSimpleHash(firmwareCodeAnalyzed)}
+                    suggestedCodeHash={computeSimpleHash(firmwareCodeAnalyzed.replace(/\r\n?/g, "\n"))}
                     onExportPatch={handleExportPatch}
                     onApplyHandlerReady={registerApplyFixAction}
                     hideApplyButton
@@ -1117,9 +1702,19 @@ export default function WorkspacePage() {
                     <div className="flex h-full min-h-0 overflow-hidden">
                   <CodeWorkspace
                     value={firmwareCode}
-                    onChange={(code) => firmwareHistory?.setCode(code, "manual_edit", { isAIFix: false })}
+                    onChange={(code) => {
+                      firmwareHistory?.setCode(code, "manual_edit", { isAIFix: false });
+                      if (verifyStatusMessage) {
+                        setVerifyStatusMessage(null);
+                      }
+                    }}
                     activeFileName={activeFileName}
-                    onClear={() => firmwareHistory?.setCode("", "manual_edit", { isAIFix: false })}
+                    onClear={() => {
+                      firmwareHistory?.setCode("", "manual_edit", { isAIFix: false });
+                      setVerifyDiagnostics([]);
+                      setVerifySummary(null);
+                      setVerifyStatusMessage(null);
+                    }}
                     canUndo={firmwareHistory?.canUndo ?? false}
                     canRedo={firmwareHistory?.canRedo ?? false}
                     onUndo={handleUndoFix}
@@ -1157,11 +1752,15 @@ export default function WorkspacePage() {
                     collapsible
                     collapsedSize={4}
                     ref={diagnosticsPanelRef}
+                    onCollapse={() => setIsDiagnosticsCollapsed(true)}
+                    onExpand={() => setIsDiagnosticsCollapsed(false)}
                     className="min-h-0 border-t border-border bg-background"
                   >
                     <DiagnosticTabs
                       compilerOutput={compilerOutput}
                       onCompilerChange={setCompilerOutput}
+                      verifyDiagnostics={verifyDiagnostics}
+                      verifySummary={verifySummary}
                       serialLogs={serialLogs}
                       onSerialChange={setSerialLogs}
                       serialLogSources={serialLogSources}
@@ -1180,16 +1779,31 @@ export default function WorkspacePage() {
                 </ResizablePanelGroup>
               </ResizablePanel>
 
-              {showSidePanel && (
+              {activeProject && isWideLayout && (
                 <>
-                  <ResizableHandle withHandle />
+                  <ResizableHandle
+                    withHandle={showSidePanel}
+                    className={!showSidePanel ? "hidden" : ""}
+                  />
                   <ResizablePanel
-                    defaultSize={32}
+                    ref={aiPanelRef}
+                    defaultSize={0}
                     minSize={25}
                     maxSize={50}
-                    className="min-w-0"
+                    collapsible
+                    collapsedSize={0}
+                    onCollapse={() => setAiPanelOpen(false)}
+                    onExpand={() => setAiPanelOpen(true)}
+                    className={!showSidePanel ? "hidden" : "min-h-0 min-w-0"}
                   >
-                    <div className="flex h-full min-w-0 flex-col overflow-hidden border-l border-border bg-background">
+                    <div
+                      className={
+                        showSidePanel
+                          ? "flex h-full min-h-0 min-w-0 flex-col overflow-hidden border-l border-border bg-background"
+                          : "hidden"
+                      }
+                      hidden={!showSidePanel}
+                    >
                       <AIAnalysisPanel
                         diagnosis={diagnosis}
                         isAnalyzing={isAnalyzing}
@@ -1226,6 +1840,11 @@ export default function WorkspacePage() {
         status={isAnalyzing ? "analyzing" : diagnosis ? "ready" : "idle"}
         selectedBoard={selectedBoard}
         serialConnection={serialConnectionState}
+        statusMessage={verifyStatusMessage ?? undefined}
+        projectName={activeProject?.name}
+        filename={activeFileName}
+        isDirty={isDirty}
+        saveStatus={saveStatus}
       />
 
       {/* Toast Notification */}
@@ -1240,6 +1859,58 @@ export default function WorkspacePage() {
         open={createProjectDialogOpen}
         onOpenChange={setCreateProjectDialogOpen}
         onCreate={handleCreateProject}
+      />
+      <SaveAsDialog
+        open={saveDialogOpen}
+        mode={saveDialogMode}
+        initialFilename={activeFileName || "sketch.ino"}
+        projectName={activeProject?.name}
+        existingProjectFilenames={files.map((file) => file.filename)}
+        onOpenChange={setSaveDialogOpen}
+        onConfirmProjectSave={handleSaveAsToProject}
+        onConfirmComputerSave={handleSaveAsToComputer}
+      />
+      <DeleteProjectDialog
+        open={Boolean(projectToDelete)}
+        project={projectToDelete}
+        onOpenChange={(open) => {
+          if (!open) setProjectToDelete(null);
+        }}
+        onConfirmDelete={handleConfirmDeleteProject}
+      />
+      <UnsavedChangesDialog
+        open={Boolean(pendingProjectAction)}
+        filename={activeFileName}
+        projectName={activeProject?.name}
+        targetDescription={
+          pendingProjectAction?.type === "create"
+            ? "create a new project"
+            : "switch projects"
+        }
+        isSaving={isSaving}
+        onSaveAndContinue={async () => {
+          const action = pendingProjectAction;
+          if (!action) return;
+          const saved = await persistCodeToProject();
+          if (!saved) return;
+          setPendingProjectAction(null);
+          if (action.type === "switch") {
+            executeProjectSwitch(action.projectId);
+          } else {
+            setCreateProjectDialogOpen(true);
+          }
+        }}
+        onDiscardAndContinue={() => {
+          const action = pendingProjectAction;
+          setPendingProjectAction(null);
+          if (!action) return;
+          if (action.type === "switch") {
+            executeProjectSwitch(action.projectId);
+          } else {
+            setCreateProjectDialogOpen(true);
+          }
+        }}
+        onCancel={() => setPendingProjectAction(null)}
       />
       <VoiceModeDialog open={voiceModeOpen} onOpenChange={setVoiceModeOpen} />
     </div>

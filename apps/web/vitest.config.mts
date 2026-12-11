@@ -13,6 +13,7 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./tests/setup.ts"],
     include: [
+      "app/**/*.test.tsx",
       "components/**/*.test.tsx",
       "components/ai/**/*.test.tsx",
       "components/workspace/**/*.test.tsx",

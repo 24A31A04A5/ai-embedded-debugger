@@ -3,7 +3,9 @@ from typing import Literal
 from fastapi import APIRouter, Response, status
 from pydantic import BaseModel, Field
 
+from app.core.config import get_settings
 from app.core.database import probe_database
+from app.services.compiler import is_verify_enabled_for_environment
 
 router = APIRouter(tags=["health"])
 
@@ -76,4 +78,47 @@ def readiness_check():
     return ReadinessResponse(
         status="ready",
         checks={"database": database_check.model_dump()},
+    )
+
+
+class SystemStatusResponse(BaseModel):
+    """Non-sensitive runtime configuration and health status for the dashboard."""
+
+    api_status: Literal["ok", "degraded"]
+    version: str = Field(default="0.1.0")
+    database_reachable: bool
+    ai_provider: str
+    ai_model: str
+    ai_configured: bool
+    rag_backend: str
+    storage_backend: str
+    compiler_verify_enabled: bool
+    compiler_verify_mode: str
+
+
+@router.get("/system/status", response_model=SystemStatusResponse)
+def get_system_status() -> SystemStatusResponse:
+    """Return actual configured AI, storage, RAG, compiler, and database capability status."""
+    settings = get_settings()
+    database_reachable = probe_database()
+    provider = settings.ai_provider
+    model = settings.groq_model if provider == "groq" else settings.gemini_model
+    has_primary_key = bool(
+        settings.groq_api_key.strip() if provider == "groq" else settings.gemini_api_key.strip()
+    )
+    ai_configured = has_primary_key or settings.enable_mock_ai_responses
+    verify_enabled, _ = is_verify_enabled_for_environment()
+
+    return SystemStatusResponse(
+        api_status="ok" if database_reachable else "degraded",
+        database_reachable=database_reachable,
+        ai_provider=provider,
+        ai_model=model,
+        ai_configured=ai_configured,
+        rag_backend="PostgreSQL Hybrid (BM25 + pgvector)",
+        storage_backend=settings.storage_backend,
+        compiler_verify_enabled=verify_enabled,
+        compiler_verify_mode=(
+            "local_toolchain" if verify_enabled else "disabled_in_production"
+        ),
     )

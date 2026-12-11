@@ -1,10 +1,22 @@
-import React, { act as actAsync } from "react";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import React from "react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+interface MockMonacoEditorProps {
+  value?: string;
+  language?: string;
+  theme?: string;
+  onMount?: (editor: { getValue: () => string; setValue: () => void }) => void;
+}
 
 // Mock Monaco Editor from @monaco-editor/react - must provide default export
 vi.mock("@monaco-editor/react", () => ({
-  default: function MonacoEditor({ value, language, theme, options, onMount }: any) {
+  default: function MonacoEditor({
+    value,
+    language,
+    theme,
+    onMount,
+  }: MockMonacoEditorProps) {
     React.useEffect(() => {
       if (onMount && typeof onMount === "function") {
         onMount({ getValue: () => value || "", setValue: () => {} });
@@ -67,7 +79,11 @@ class MockIntersectionObserver {
   unobserve = vi.fn();
   disconnect = vi.fn();
 }
-(globalThis as any).IntersectionObserver = MockIntersectionObserver;
+(
+  globalThis as unknown as {
+    IntersectionObserver: typeof MockIntersectionObserver;
+  }
+).IntersectionObserver = MockIntersectionObserver;
 
 // Mock crypto for hash utilities
 if (!globalThis.crypto) {
@@ -437,6 +453,152 @@ describe("CodeDiffPreview", () => {
 
       // Verify cleanup was called with null
       expect(onApplyHandlerReady).toHaveBeenLastCalledWith(null);
+    });
+  });
+
+  describe("Stale warning, Safety Check, and Preview Fix modal regressions", () => {
+    it("does not trigger stale warning for unchanged code (including CRLF vs LF line endings)", async () => {
+      const onApplyFix = vi.fn();
+      const lfCode = "void setup() {}\nvoid loop() {}";
+      const crlfCode = "void setup() {}\r\nvoid loop() {}";
+      const analyzedHash = Math.abs(lfCode.length).toString(16);
+
+      render(
+        <CodeDiffPreview
+          {...defaultProps}
+          originalCode={lfCode}
+          currentCode={crlfCode}
+          suggestedCodeHash={analyzedHash}
+          onApplyFix={onApplyFix}
+        />
+      );
+
+      // Should NOT auto-open stale warning on Preview open
+      expect(screen.queryByText("Code Has Changed")).toBeNull();
+
+      // Apply Fix should proceed directly without stale warning
+      fireEvent.click(await screen.findByRole("button", { name: "Apply Fix" }));
+      expect(screen.queryByText("Code Has Changed")).toBeNull();
+      expect(onApplyFix).toHaveBeenCalledOnce();
+      expect(onApplyFix).toHaveBeenCalledWith(suggestedCode);
+    });
+
+    it("triggers stale warning when code changed, and Cancel closes it without applying", async () => {
+      const onApplyFix = vi.fn();
+      const analyzedHash = Math.abs(originalCode.length).toString(16);
+
+      render(
+        <CodeDiffPreview
+          {...defaultProps}
+          currentCode="void setup() { /* modified by user */ }"
+          suggestedCodeHash={analyzedHash}
+          onApplyFix={onApplyFix}
+        />
+      );
+
+      // Does not open prematurely before user attempts Apply
+      expect(screen.queryByText("Code Has Changed")).toBeNull();
+
+      fireEvent.click(await screen.findByRole("button", { name: "Apply Fix" }));
+      expect(await screen.findByText("Code Has Changed")).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+      await waitFor(() => {
+        expect(screen.queryByText("Code Has Changed")).toBeNull();
+      });
+      expect(onApplyFix).not.toHaveBeenCalled();
+    });
+
+    it("Warning -> Apply Anyway runs safety validation before applying, and blocks empty unsafe fixes", async () => {
+      const onApplyFix = vi.fn();
+      const analyzedHash = Math.abs(originalCode.length).toString(16);
+
+      // 1. Safe fix after stale confirmation applies cleanly
+      const { unmount } = render(
+        <CodeDiffPreview
+          {...defaultProps}
+          currentCode="void setup() { /* modified */ }"
+          suggestedCodeHash={analyzedHash}
+          onApplyFix={onApplyFix}
+        />
+      );
+
+      fireEvent.click(await screen.findByRole("button", { name: "Apply Fix" }));
+      expect(await screen.findByText("Code Has Changed")).toBeTruthy();
+
+      fireEvent.click(screen.getByRole("button", { name: "Apply Anyway" }));
+      await waitFor(() => {
+        expect(screen.queryByText("Code Has Changed")).toBeNull();
+      });
+      expect(onApplyFix).toHaveBeenCalledOnce();
+      expect(onApplyFix).toHaveBeenCalledWith(suggestedCode);
+      unmount();
+
+      // 2. Genuinely unsafe empty fix remains blocked by Safety Check after Apply Anyway
+      const blockedApply = vi.fn();
+      render(
+        <CodeDiffPreview
+          {...defaultProps}
+          suggestedCode="   "
+          currentCode="void setup() { /* modified */ }"
+          suggestedCodeHash={analyzedHash}
+          onApplyFix={blockedApply}
+        />
+      );
+
+      fireEvent.click(await screen.findByRole("button", { name: "Apply Fix" }));
+      expect(await screen.findByText("Code Has Changed")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Apply Anyway" }));
+
+      expect(await screen.findByText("Safety Check")).toBeTruthy();
+      expect(screen.getByText("Proposed fix is empty")).toBeTruthy();
+      expect(blockedApply).not.toHaveBeenCalled();
+    });
+
+    it("renders visible Close (X) button on desktop and closes topmost modal on Escape", async () => {
+      const onClose = vi.fn();
+      const onApplyFix = vi.fn();
+      const analyzedHash = Math.abs(originalCode.length).toString(16);
+
+      render(
+        <CodeDiffPreview
+          {...defaultProps}
+          suggestedCode="placeholder"
+          currentCode="void setup() { /* modified */ }"
+          suggestedCodeHash={analyzedHash}
+          onApplyFix={onApplyFix}
+          onClose={onClose}
+        />
+      );
+
+      const closeButton = await screen.findByRole("button", { name: "Close diff preview" });
+      expect(closeButton).toBeTruthy();
+
+      // Open StaleWarningDialog -> Apply Anyway -> opens SafetyValidationDialog
+      fireEvent.click(await screen.findByRole("button", { name: "Apply Fix" }));
+      expect(await screen.findByText("Code Has Changed")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "Apply Anyway" }));
+      expect(await screen.findByText("Safety Check")).toBeTruthy();
+
+      // First Escape closes Safety Check (does NOT close Preview yet)
+      fireEvent.keyDown(window, { key: "Escape" });
+      await waitFor(() => {
+        expect(screen.queryByText("Safety Check")).toBeNull();
+      });
+      expect(onClose).not.toHaveBeenCalled();
+
+      // Open StaleWarningDialog again, Escape closes it without closing Preview
+      fireEvent.click(screen.getByRole("button", { name: "Apply Fix" }));
+      expect(await screen.findByText("Code Has Changed")).toBeTruthy();
+      fireEvent.keyDown(window, { key: "Escape" });
+      await waitFor(() => {
+        expect(screen.queryByText("Code Has Changed")).toBeNull();
+      });
+      expect(onClose).not.toHaveBeenCalled();
+
+      // Escape with no nested alertdialog closes the Preview Fix modal
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(onClose).toHaveBeenCalledOnce();
     });
   });
 });

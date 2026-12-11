@@ -25,11 +25,14 @@ import {
   SerialMonitor,
   type SerialLogSource,
 } from "@/components/serial/SerialMonitor";
+import type { VerifyDiagnostic } from "@/lib/api-client";
 import { parseBacktrace } from "@/lib/serial-service";
 
 interface DiagnosticTabsProps {
   compilerOutput: string;
   onCompilerChange: (v: string) => void;
+  verifyDiagnostics?: VerifyDiagnostic[];
+  verifySummary?: string | null;
   serialLogs: string;
   onSerialChange: (v: string) => void;
   serialLogSources?: SerialLogSource[];
@@ -48,6 +51,8 @@ export type DiagnosticTab = "compiler" | "serial" | "monitor";
 export function DiagnosticTabs({
   compilerOutput,
   onCompilerChange,
+  verifyDiagnostics = [],
+  verifySummary = null,
   serialLogs,
   onSerialChange,
   serialLogSources = [],
@@ -307,12 +312,64 @@ export function DiagnosticTabs({
         {/* Tab Contents (only when expanded) */}
         <div className={`relative flex min-h-0 flex-1 overflow-hidden bg-background ${isCollapsed ? "hidden" : ""}`}>
             <TabsContent value="compiler" className="m-0 h-full min-h-0 flex-1 overflow-hidden data-[state=inactive]:hidden">
-              <CodeEditor
-                value={compilerOutput}
-                onChange={onCompilerChange}
-                language="bash"
-                placeholder="Paste GCC / Clang / ARM-GCC compiler diagnostics, build errors, or linker outputs here…"
-              />
+              <div className="flex h-full min-h-0 flex-col md:flex-row">
+                <div className="min-h-0 min-w-0 flex-1 overflow-hidden">
+                  <CodeEditor
+                    value={compilerOutput}
+                    onChange={onCompilerChange}
+                    language="bash"
+                    placeholder="Run Verify or paste GCC / Clang / arduino-cli compiler diagnostics, build errors, or linker outputs here…"
+                  />
+                </div>
+                {(verifySummary || verifyDiagnostics.length > 0) && (
+                  <aside
+                    aria-label="Compiler diagnostics"
+                    className="max-h-40 shrink-0 overflow-y-auto border-t border-border/60 bg-muted/30 p-3 md:h-full md:max-h-none md:w-80 md:border-l md:border-t-0"
+                  >
+                    {verifySummary && (
+                      <div className="mb-2 text-xs font-medium text-foreground">
+                        {verifySummary}
+                      </div>
+                    )}
+                    {verifyDiagnostics.length > 0 ? (
+                      <ul className="space-y-1.5">
+                        {verifyDiagnostics.map((diag, idx) => (
+                          <li
+                            key={`${diag.file}-${diag.line ?? "x"}-${diag.column ?? "y"}-${idx}`}
+                            className="rounded border border-border/60 bg-background/80 p-2 text-[11px]"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span
+                                className={`font-mono text-[10px] uppercase tracking-wider ${
+                                  diag.severity === "error"
+                                    ? "font-semibold text-destructive"
+                                    : diag.severity === "warning"
+                                      ? "font-semibold text-foreground"
+                                      : "text-muted-foreground"
+                                }`}
+                              >
+                                {diag.severity}
+                              </span>
+                              <span className="truncate font-mono text-[10px] text-muted-foreground">
+                                {diag.file}
+                                {diag.line !== null ? `:${diag.line}` : ""}
+                                {diag.column !== null ? `:${diag.column}` : ""}
+                              </span>
+                            </div>
+                            <p className="mt-1 break-words text-foreground/90">
+                              {diag.message}
+                            </p>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-[11px] text-muted-foreground">
+                        No compiler errors or warnings reported.
+                      </p>
+                    )}
+                  </aside>
+                )}
+              </div>
             </TabsContent>
 
             <TabsContent value="serial" className="m-0 h-full min-h-0 flex-1 overflow-hidden data-[state=inactive]:hidden">

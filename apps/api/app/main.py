@@ -29,6 +29,7 @@ from app.routers import (
     projects,
     readiness,
     sessions,
+    verify,
 )
 
 API_VERSION = "0.1.0"
@@ -185,3 +186,4 @@ app.include_router(debug.router, prefix="/v1")
 app.include_router(sessions.router, prefix="/v1")
 app.include_router(feedback.router, prefix="/v1")
 app.include_router(analytics.router, prefix="/v1")
+app.include_router(verify.router, prefix="/v1")

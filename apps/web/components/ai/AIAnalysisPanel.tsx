@@ -90,7 +90,7 @@ function CollapsibleSection({
       <button
         type="button"
         onClick={() => setIsOpen((o) => !o)}
-        className="flex w-full items-center justify-between gap-2 rounded-lg px-1 py-0.5 text-left transition-colors duration-150 hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
+        className="flex w-full items-center justify-between gap-2 rounded-lg px-1 py-0.5 text-left transition-colors duration-150 hover:bg-accent/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40"
         aria-expanded={isOpen}
       >
         <span className="text-[11px] font-medium text-muted-foreground/80">
@@ -590,7 +590,7 @@ export function AIAnalysisPanel({
                             </span>
                           </div>
                           {issue.location && (
-                            <span className="text-[10px] font-mono text-muted-foreground bg-white/5 px-1.5 py-0.5 rounded border border-border/40">
+                            <span className="text-[10px] font-mono text-muted-foreground bg-muted/50 px-1.5 py-0.5 rounded border border-border/40">
                               {issue.location}
                             </span>
                           )}
@@ -599,7 +599,7 @@ export function AIAnalysisPanel({
                           {issue.description}
                         </p>
                         {issue.evidence && (
-                          <div className="p-2 rounded-lg bg-black/20 text-[11px] font-mono text-muted-foreground break-words">
+                          <div className="p-2 rounded-lg bg-muted/50 border border-border/40 text-[11px] font-mono text-muted-foreground break-words">
                             {issue.evidence}
                           </div>
                         )}
@@ -717,7 +717,7 @@ export function AIAnalysisPanel({
                           {evt.message}
                         </p>
                         {evt.evidence && (
-                          <div className="p-2 rounded-lg bg-black/20 text-[11px] font-mono text-muted-foreground break-words">
+                          <div className="p-2 rounded-lg bg-muted/50 border border-border/40 text-[11px] font-mono text-muted-foreground break-words">
                             {evt.evidence}
                           </div>
                         )}

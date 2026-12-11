@@ -6,13 +6,16 @@ import {
   Check,
   ChevronDown,
   Cpu,
+  Download,
   FolderOpen,
   History,
   Loader2,
   PanelLeft,
   Plus,
   Save,
+  Sparkles,
   Terminal,
+  Trash2,
   Upload,
 } from "lucide-react";
 
@@ -64,6 +67,7 @@ interface WorkspaceHeaderProps {
   projects?: Project[];
   onSelectProject?: (id: string) => void;
   onCreateProject?: () => void;
+  onDeleteProject?: (project: Project) => void;
   sessions?: DebugSessionSummary[];
   activeSessionId?: string | null;
   onSelectSession?: (id: string) => void;
@@ -82,6 +86,15 @@ interface WorkspaceHeaderProps {
   onOpenSerialMonitor?: () => void;
   onSave?: () => void;
   canSave?: boolean;
+  isSaving?: boolean;
+  onSaveAs?: () => void;
+  canSaveAs?: boolean;
+  onDownload?: () => void;
+  canDownload?: boolean;
+  onVerify?: () => void;
+  canVerify?: boolean;
+  isVerifying?: boolean;
+  verifyDisabledReason?: string;
   canUndo?: boolean;
   canRedo?: boolean;
   onUndo?: () => void;
@@ -95,6 +108,8 @@ interface WorkspaceHeaderProps {
   canApplyFix?: boolean;
   onApplyFix?: () => void;
   onToggleDiagnostics?: () => void;
+  aiPanelOpen?: boolean;
+  onToggleAiPanel?: () => void;
 }
 
 const gloss =
@@ -118,6 +133,7 @@ export function WorkspaceHeader({
   projects = [],
   onSelectProject,
   onCreateProject,
+  onDeleteProject,
   sessions = [],
   activeSessionId,
   onSelectSession,
@@ -135,6 +151,15 @@ export function WorkspaceHeader({
   onOpenSerialMonitor,
   onSave,
   canSave = false,
+  isSaving = false,
+  onSaveAs,
+  canSaveAs = false,
+  onDownload,
+  canDownload = false,
+  onVerify,
+  canVerify = false,
+  isVerifying = false,
+  verifyDisabledReason,
   canUndo = false,
   canRedo = false,
   onUndo,
@@ -148,6 +173,8 @@ export function WorkspaceHeader({
   canApplyFix = false,
   onApplyFix,
   onToggleDiagnostics,
+  aiPanelOpen = false,
+  onToggleAiPanel,
 }: WorkspaceHeaderProps) {
   const internalFileInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = externalFileInputRef || internalFileInputRef;
@@ -201,10 +228,21 @@ export function WorkspaceHeader({
                 Upload source file
               </MenubarItem>
               <MenubarSeparator />
-              <MenubarItem disabled={!canSave} onSelect={() => onSave?.()}>
+              <MenubarItem disabled={!canSave || isSaving} onSelect={() => onSave?.()}>
                 <Save />
-                Save local copy
+                <span className="flex-1">{isSaving ? "Saving..." : "Save to project"}</span>
+                <span className="ml-4 font-mono text-[10px] text-muted-foreground">Ctrl+S</span>
               </MenubarItem>
+              <MenubarItem disabled={!canSaveAs || isSaving} onSelect={() => onSaveAs?.()}>
+                <Save />
+                <span className="flex-1">Save As...</span>
+                <span className="ml-4 font-mono text-[10px] text-muted-foreground">Ctrl+Shift+S</span>
+              </MenubarItem>
+              <MenubarItem disabled={!canDownload} onSelect={() => onDownload?.()}>
+                <Download />
+                Download to computer
+              </MenubarItem>
+              <MenubarSeparator />
               <MenubarItem disabled={!canRevert} onSelect={() => onRevert?.()}>
                 Revert to original
               </MenubarItem>
@@ -227,7 +265,14 @@ export function WorkspaceHeader({
           <MenubarMenu>
             <MenubarTrigger className="h-7 px-2 text-xs">Sketch</MenubarTrigger>
             <MenubarContent>
-              <MenubarItem disabled>Verify — not available</MenubarItem>
+              <MenubarItem
+                disabled={!canVerify || isVerifying}
+                onSelect={() => onVerify?.()}
+                title={verifyDisabledReason}
+              >
+                <Check />
+                {isVerifying ? "Verifying..." : "Verify"}
+              </MenubarItem>
               <MenubarItem disabled>Upload firmware — not available</MenubarItem>
             </MenubarContent>
           </MenubarMenu>
@@ -262,7 +307,7 @@ export function WorkspaceHeader({
             <MenubarContent>
               <MenubarItem onSelect={onOpenVoiceMode}>Voice mode</MenubarItem>
               <MenubarItem disabled>
-                Verify and firmware upload are not implemented
+                Firmware upload is not implemented
               </MenubarItem>
             </MenubarContent>
           </MenubarMenu>
@@ -287,24 +332,34 @@ export function WorkspaceHeader({
                     <span className="truncate">{project.name}</span>
                   </DropdownMenuItem>
                 ))}
-                {onCreateProject && (
+                {activeProject && onDeleteProject && (
                   <>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem onClick={onCreateProject}>
-                      <Plus className="h-3.5 w-3.5" />
-                      New project
+                    <DropdownMenuItem
+                      onClick={() => onDeleteProject(activeProject)}
+                      className="text-destructive focus:text-destructive"
+                    >
+                      <Trash2 className="mr-2 h-3.5 w-3.5" />
+                      <span className="truncate">Delete Project...</span>
                     </DropdownMenuItem>
                   </>
                 )}
               </DropdownMenuContent>
             </DropdownMenu>
-          ) : (
-            onCreateProject && (
-              <Button variant="outline" size="sm" className="h-7 px-2 text-xs" onClick={onCreateProject}>
-                <Plus className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">New project</span>
-              </Button>
-            )
+          ) : null}
+
+          {onCreateProject && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="h-7 gap-1 px-2 text-xs"
+              onClick={onCreateProject}
+              aria-label="New Project"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">New Project</span>
+            </Button>
           )}
 
           {sessions.length > 0 && (
@@ -340,24 +395,37 @@ export function WorkspaceHeader({
         <Tooltip>
           <TooltipTrigger asChild>
             <span className="inline-flex">
-              <Button type="button" variant="ghost" className={solid} disabled aria-label="Verify, not available">
-                <Check className="h-3.5 w-3.5" />
-                Verify
+              <Button
+                type="button"
+                variant="ghost"
+                className={solid}
+                disabled={!canVerify || isVerifying}
+                onClick={onVerify}
+                aria-label={canVerify ? "Verify code with compiler" : "Verify (unavailable)"}
+              >
+                {isVerifying ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Check className="h-3.5 w-3.5" />
+                )}
+                {isVerifying ? "Verifying..." : "Verify"}
               </Button>
             </span>
           </TooltipTrigger>
-          <TooltipContent>Firmware verify is not available</TooltipContent>
+          <TooltipContent>
+            {verifyDisabledReason || "Compile and verify active source code"}
+          </TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
             <span className="inline-flex">
-              <Button type="button" variant="ghost" className={gloss} disabled aria-label="Upload firmware, not available">
+              <Button type="button" variant="ghost" className={gloss} disabled aria-label="Upload firmware (unavailable)">
                 <Upload className="h-3.5 w-3.5" />
                 Upload
               </Button>
             </span>
           </TooltipTrigger>
-          <TooltipContent>Firmware upload is not available</TooltipContent>
+          <TooltipContent>Upload unavailable — hardware flashing is not supported</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
@@ -366,16 +434,20 @@ export function WorkspaceHeader({
                 type="button"
                 variant="ghost"
                 className={gloss}
-                disabled={!canSave}
+                disabled={!canSave || isSaving}
                 onClick={onSave}
-                aria-label="Save a local copy"
+                aria-label="Save file to project"
               >
-                <Save className="h-3.5 w-3.5" />
-                Save
+                {isSaving ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                {isSaving ? "Saving..." : "Save"}
               </Button>
             </span>
           </TooltipTrigger>
-          <TooltipContent>Download the editor buffer. Project save is not available.</TooltipContent>
+          <TooltipContent>Save editor changes to the active project</TooltipContent>
         </Tooltip>
 
         <span className="mx-1 hidden h-5 w-px bg-border sm:block" />
@@ -420,6 +492,21 @@ export function WorkspaceHeader({
 
         <div className="ml-auto flex items-center gap-1.5">
           {isUploading && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />}
+          {onToggleAiPanel && (
+            <Button
+              type="button"
+              variant="ghost"
+              className={gloss}
+              onClick={onToggleAiPanel}
+              aria-pressed={aiPanelOpen}
+              aria-label={aiPanelOpen ? "Collapse AI Diagnostics" : "Open AI Diagnostics"}
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">
+                {aiPanelOpen ? "AI Diagnostics" : "Open AI Diagnostics"}
+              </span>
+            </Button>
+          )}
           <Button type="button" variant="ghost" className={solid} onClick={onOpenSerialMonitor}>
             <Terminal className="h-3.5 w-3.5" />
             <span className="hidden sm:inline">Serial Monitor</span>

@@ -3,8 +3,9 @@
 // Force dynamic rendering - this page fetches live data from API
 export const dynamic = "force-dynamic";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   ChevronDown,
@@ -17,11 +18,13 @@ import {
   FileText,
   FolderOpen,
   Layers,
+  Loader2,
   Menu,
   Plus,
   ShieldCheck,
   Sparkles,
   Terminal,
+  Trash2,
   Zap,
 } from "lucide-react";
 
@@ -31,7 +34,6 @@ import { BrandLogo } from "@/components/brand/BrandLogo";
 
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
   Card,
   CardContent,
@@ -64,6 +66,7 @@ import {
   NavigationMenuList,
 } from "@/components/ui/navigation-menu";
 import { CreateProjectDialog } from "@/components/workspace/CreateProjectDialog";
+import { DeleteProjectDialog } from "@/components/workspace/DeleteProjectDialog";
 import { Show, SignInButton, UserButton, useAuth, useUser } from "@clerk/nextjs";
 import {
   useApiClient,
@@ -71,7 +74,50 @@ import {
   type ProjectFileMetadata,
   type DebugSessionSummary,
   type DocumentMetadata,
+  type SystemStatusResponse,
 } from "@/lib/api-client";
+
+const STORAGE_PROJECT_KEY = "embediq.activeProjectId";
+const fileStorageKey = (projectId: string) => `embediq.activeFileId.${projectId}`;
+
+function useWorkspaceNavigator(activeProjectId?: string | null) {
+  const router = useRouter();
+  const [navigatingTarget, setNavigatingTarget] = useState<string | null>(null);
+  const navigatingRef = useRef(false);
+
+  useEffect(() => {
+    router.prefetch("/workspace");
+  }, [router]);
+
+  useEffect(() => {
+    if (!navigatingTarget) return;
+    const timeout = window.setTimeout(() => {
+      navigatingRef.current = false;
+      setNavigatingTarget(null);
+    }, 8000);
+    return () => window.clearTimeout(timeout);
+  }, [navigatingTarget]);
+
+  const navigate = useCallback(
+    (targetId: string, onBeforeNavigate?: () => void) => {
+      if (navigatingRef.current) return;
+      navigatingRef.current = true;
+      setNavigatingTarget(targetId);
+      if (activeProjectId) {
+        try {
+          window.localStorage.setItem(STORAGE_PROJECT_KEY, activeProjectId);
+        } catch {
+          // Ignore storage errors
+        }
+      }
+      onBeforeNavigate?.();
+      router.push("/workspace");
+    },
+    [activeProjectId, router]
+  );
+
+  return { navigatingTarget, navigate };
+}
 
 type Project = {
   id: string;
@@ -118,6 +164,7 @@ function formatBytes(bytes?: number): string {
 
 function Navbar() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { navigatingTarget, navigate } = useWorkspaceNavigator();
 
   return (
     <header className="fixed top-0 left-0 right-0 z-50 border-b border-border/60 bg-background/90 backdrop-blur-xl">
@@ -183,8 +230,22 @@ function Navbar() {
             </SignInButton>
           </Show>
           <Show when="signed-in">
-            <Button variant="ai" size="sm" className="hidden text-xs sm:text-sm sm:inline-flex shadow-sm" asChild>
-              <Link href="/workspace" prefetch={false}>Open Workspace</Link>
+            <Button
+              type="button"
+              variant="ai"
+              size="sm"
+              disabled={navigatingTarget !== null}
+              onClick={() => navigate("navbar-open")}
+              className="relative z-20 hidden text-xs sm:inline-flex sm:text-sm shadow-sm"
+            >
+              {navigatingTarget === "navbar-open" ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>Opening...</span>
+                </>
+              ) : (
+                "Open Workspace"
+              )}
             </Button>
             <UserButton />
           </Show>
@@ -261,10 +322,22 @@ function Navbar() {
                     </SignInButton>
                   </Show>
                   <Show when="signed-in">
-                    <Button variant="ai" size="sm" className="w-full justify-center text-sm" asChild>
-                      <Link href="/workspace" prefetch={false} onClick={() => setMobileMenuOpen(false)}>
-                        Open Workspace
-                      </Link>
+                    <Button
+                      type="button"
+                      variant="ai"
+                      size="sm"
+                      disabled={navigatingTarget !== null}
+                      onClick={() => navigate("mobile-open", () => setMobileMenuOpen(false))}
+                      className="w-full justify-center text-sm"
+                    >
+                      {navigatingTarget === "mobile-open" ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          <span>Opening...</span>
+                        </>
+                      ) : (
+                        "Open Workspace"
+                      )}
                     </Button>
                   </Show>
                 </div>
@@ -292,27 +365,46 @@ function BentoDashboard() {
   const [documents, setDocuments] = useState<DocumentMetadata[]>([]);
   const [files, setFiles] = useState<ProjectFileMetadata[]>([]);
   const [loading, setLoading] = useState(true);
-  const [apiHealth, setApiHealth] = useState<"checking" | "healthy" | "offline">("checking");
+  const [apiHealth, setApiHealth] = useState<"checking" | "healthy" | "degraded" | "offline">("checking");
+  const [systemStatus, setSystemStatus] = useState<SystemStatusResponse | null>(null);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [projectToDelete, setProjectToDelete] = useState<Project | null>(null);
+  const { navigatingTarget, navigate } = useWorkspaceNavigator(activeProjectId);
 
-  // 1. Live Health Check
+  // 1. Live Health & Runtime Capability Check
   useEffect(() => {
     let isMounted = true;
     async function checkHealth() {
+      const baseUrl = getApiBaseUrl().replace(/\/v1\/?$/, "");
       try {
-        const baseUrl = getApiBaseUrl().replace(/\/v1\/?$/, "");
+        const statusRes = await fetch(`${baseUrl}/v1/system/status`, {
+          headers: { "Accept": "application/json" },
+          signal: AbortSignal.timeout(4000),
+        });
+        if (!isMounted) return;
+        if (statusRes.ok) {
+          const parsed = (await statusRes.json()) as SystemStatusResponse;
+          setSystemStatus(parsed);
+          setApiHealth(parsed.api_status === "ok" ? "healthy" : "degraded");
+          return;
+        }
+      } catch {
+        // Fallback to /health probe if /v1/system/status is unavailable
+      }
+
+      try {
         const res = await fetch(`${baseUrl}/health`, {
           headers: { "Accept": "application/json" },
           signal: AbortSignal.timeout(3000),
         });
         if (!isMounted) return;
-        if (res.ok) {
-          setApiHealth("healthy");
-        } else {
+        setSystemStatus(null);
+        setApiHealth(res.ok ? "healthy" : "offline");
+      } catch {
+        if (isMounted) {
+          setSystemStatus(null);
           setApiHealth("offline");
         }
-      } catch {
-        if (isMounted) setApiHealth("offline");
       }
     }
     checkHealth();
@@ -382,8 +474,38 @@ function BentoDashboard() {
 
   const handleCreateProject = async (name: string, description?: string) => {
     const newProj = await api.createProject(name, description);
+    try {
+      window.localStorage.setItem(STORAGE_PROJECT_KEY, newProj.id);
+    } catch {
+      // Ignore storage errors
+    }
     setProjects((prev) => [newProj, ...prev]);
     setActiveProjectId(newProj.id);
+  };
+
+  const handleConfirmDeleteProject = async (projectId: string) => {
+    await api.deleteProject(projectId);
+    try {
+      window.localStorage.removeItem(fileStorageKey(projectId));
+      if (window.localStorage.getItem(STORAGE_PROJECT_KEY) === projectId) {
+        window.localStorage.removeItem(STORAGE_PROJECT_KEY);
+      }
+    } catch {
+      // Ignore storage errors
+    }
+    const remaining = projects.filter((p) => p.id !== projectId);
+    setProjects(remaining);
+    if (activeProjectId === projectId) {
+      const nextId = remaining[0]?.id ?? null;
+      setActiveProjectId(nextId);
+      if (nextId) {
+        try {
+          window.localStorage.setItem(STORAGE_PROJECT_KEY, nextId);
+        } catch {
+          // Ignore storage errors
+        }
+      }
+    }
   };
 
   const activeProject = projects.find((p) => p.id === activeProjectId);
@@ -427,7 +549,7 @@ function BentoDashboard() {
                   className="h-8 gap-2 px-3 text-xs font-medium border-border/60 bg-card/60 hover:bg-accent/60"
                 >
                   <FolderOpen className="h-3.5 w-3.5 text-[var(--accent-purple)] shrink-0" />
-                  <span className="max-w-[140px] truncate">{activeProject ? activeProject.name : "Select Project"}</span>
+                  <span className="max-w-[160px] truncate">{activeProject ? activeProject.name : "Select Project"}</span>
                   <ChevronDown className="h-3 w-3 text-muted-foreground shrink-0" />
                 </Button>
               </DropdownMenuTrigger>
@@ -458,6 +580,18 @@ function BentoDashboard() {
                   <Plus className="h-3.5 w-3.5" />
                   <span>New Project</span>
                 </DropdownMenuItem>
+                {activeProject && (
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem
+                      onClick={() => setProjectToDelete(activeProject)}
+                      className="flex items-center gap-2 text-xs text-destructive focus:text-destructive cursor-pointer"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span className="truncate">Delete Project...</span>
+                    </DropdownMenuItem>
+                  </>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
@@ -473,13 +607,6 @@ function BentoDashboard() {
               <span>New Project</span>
             </Button>
           )}
-
-          <Button variant="ai" size="sm" asChild className="h-8 shadow-sm">
-            <Link href="/workspace" prefetch={false}>
-              <span>Open Workspace</span>
-              <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
-            </Link>
-          </Button>
         </div>
       </div>
 
@@ -533,16 +660,27 @@ function BentoDashboard() {
             </div>
           </CardContent>
 
-          <CardFooter className="pt-2 flex flex-wrap items-center justify-between gap-3 relative z-10 border-t border-border/40">
+          <CardFooter className="pt-2 flex flex-wrap items-center justify-between gap-3 relative z-20 border-t border-border/40">
             <div className="flex items-center gap-2">
-              <Button variant="ai-glow" size="sm" asChild className="hover:scale-[1.02] active:scale-[0.98] transition-transform">
-                <Link href="/workspace" prefetch={false}>
-                  <span>Start Debugging</span>
-                  <ArrowRight className="ml-1.5 h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:group-hover:translate-x-0" />
-                </Link>
-              </Button>
-              <Button variant="outline" size="sm" asChild className="hidden sm:inline-flex hover:bg-white/5 active:scale-[0.98]">
-                <Link href="/workspace" prefetch={false}>Open Full IDE</Link>
+              <Button
+                type="button"
+                variant="ai-glow"
+                size="sm"
+                disabled={navigatingTarget !== null}
+                onClick={() => navigate("hero-start-debugging")}
+                className="relative z-20 transition-colors"
+              >
+                {navigatingTarget === "hero-start-debugging" ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>Opening Workspace...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>Start Debugging</span>
+                    <ArrowRight className="ml-1.5 h-3.5 w-3.5 transition-transform duration-150 group-hover:translate-x-0.5 motion-reduce:group-hover:translate-x-0" />
+                  </>
+                )}
               </Button>
             </div>
             <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
@@ -554,13 +692,8 @@ function BentoDashboard() {
           </CardFooter>
         </Card>
 
-        {/* ── BENCHMARK RESULTS CARD (Full width below hero) ── */}
-        <div className="md:col-span-12 lg:col-span-12">
-          <BenchmarkResultsCard />
-        </div>
-
-        {/* ── CARD 6: SYSTEM / AI ENGINE STATUS (Col 4) ── */}
-        <Card variant="glass" className="md:col-span-6 lg:col-span-4 flex flex-col justify-between interactive-card group">
+        {/* ── CARD 6: SYSTEM / AI ENGINE STATUS (Col 4, fills row 1 alongside Hero) ── */}
+        <Card variant="glass" className="md:col-span-12 lg:col-span-4 flex flex-col justify-between interactive-card group">
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between">
               <CardTitle className="text-sm font-semibold flex items-center gap-2">
@@ -570,7 +703,7 @@ function BentoDashboard() {
               <div className="flex items-center gap-1.5">
                 <span className={`h-2 w-2 rounded-full ${
                   apiHealth === "healthy" ? "bg-[var(--color-success-green)] shadow-[0_0_8px_var(--color-success-green)]" :
-                  apiHealth === "checking" ? "bg-[var(--color-warning-amber)]" : "bg-[var(--color-error-red)]"
+                  apiHealth === "checking" || apiHealth === "degraded" ? "bg-[var(--color-warning-amber)]" : "bg-[var(--color-error-red)]"
                 }`} aria-hidden="true" />
                 <span className="text-[10px] text-muted-foreground font-mono uppercase">
                   {apiHealth}
@@ -578,7 +711,7 @@ function BentoDashboard() {
               </div>
             </div>
             <CardDescription className="text-xs">
-              Live service status and embedded reasoning telemetry.
+              Verified backend runtime configuration and API probe state.
             </CardDescription>
           </CardHeader>
 
@@ -586,36 +719,65 @@ function BentoDashboard() {
             <div className="flex items-center justify-between p-2 rounded-lg bg-card/60 border border-border/40 hover:border-border/70 transition-colors">
               <span className="text-muted-foreground">API Gateway</span>
               <Badge variant={apiHealth === "healthy" ? "success" : "outline"} className="text-[10px]">
-                {apiHealth === "healthy" ? "Online (v1)" : apiHealth === "checking" ? "Verifying" : "Unreachable"}
+                {apiHealth === "healthy"
+                  ? "Online (v1)"
+                  : apiHealth === "degraded"
+                    ? "Degraded (DB unreachable)"
+                    : apiHealth === "checking"
+                      ? "Verifying"
+                      : "Unreachable"}
               </Badge>
             </div>
 
-            <div className="flex items-center justify-between p-2 rounded-lg bg-card/60 border border-border/40 hover:border-border/70 transition-colors">
-              <span className="text-muted-foreground">AI Diagnostic Model</span>
-              <Badge variant="ai" className="text-[10px]">
-                Gemini 3.6 Flash
+            <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-card/60 border border-border/40 hover:border-border/70 transition-colors">
+              <span className="text-muted-foreground">AI Provider</span>
+              <Badge variant={systemStatus?.ai_configured ? "ai" : "outline"} className="max-w-[190px] truncate text-[10px]">
+                {systemStatus
+                  ? systemStatus.ai_configured
+                    ? `${systemStatus.ai_provider} · ${systemStatus.ai_model}`
+                    : `${systemStatus.ai_provider} · Not configured`
+                  : apiHealth === "checking"
+                    ? "Verifying"
+                    : "Not verified"}
               </Badge>
             </div>
 
-            <div className="flex items-center justify-between p-2 rounded-lg bg-card/60 border border-border/40 hover:border-border/70 transition-colors">
-              <span className="text-muted-foreground">RAG Vector Index</span>
-              <Badge variant="outline" className="text-[10px] border-border text-muted-foreground">
-                ChromaDB Active
+            <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-card/60 border border-border/40 hover:border-border/70 transition-colors">
+              <span className="text-muted-foreground">Retrieval Store</span>
+              <Badge variant="outline" className="max-w-[190px] truncate text-[10px] border-border text-muted-foreground">
+                {systemStatus
+                  ? systemStatus.database_reachable
+                    ? systemStatus.rag_backend
+                    : "Database unreachable"
+                  : apiHealth === "checking"
+                    ? "Verifying"
+                    : "Not verified"}
               </Badge>
             </div>
 
-            <div className="flex items-center justify-between p-2 rounded-lg bg-card/60 border border-border/40 hover:border-border/70 transition-colors">
-              <span className="text-muted-foreground">Code Sanitizer</span>
-              <Badge variant="outline" className="text-[10px] text-[var(--color-success-green)] border-[var(--color-success-green)]/30">
-                Enforced
+            <div className="flex items-center justify-between gap-2 p-2 rounded-lg bg-card/60 border border-border/40 hover:border-border/70 transition-colors">
+              <span className="text-muted-foreground">Compiler Verify</span>
+              <Badge variant="outline" className="max-w-[190px] truncate text-[10px] border-border text-muted-foreground">
+                {systemStatus
+                  ? systemStatus.compiler_verify_enabled
+                    ? "Local toolchain ready"
+                    : "Disabled (sandbox req.)"
+                  : apiHealth === "checking"
+                    ? "Verifying"
+                    : "Not verified"}
               </Badge>
             </div>
           </CardContent>
 
           <CardFooter className="pt-2 text-[11px] text-muted-foreground/80 border-t border-border/30">
-            Target support: ESP-IDF, STM32 HAL, FreeRTOS, Arduino
+            Status reflects live /v1/system/status probe; no simulated metrics
           </CardFooter>
         </Card>
+
+        {/* ── BENCHMARK RESULTS CARD (Full width below hero) ── */}
+        <div className="md:col-span-12 lg:col-span-12">
+          <BenchmarkResultsCard />
+        </div>
 
         {/* ── CARD 3: PROJECTS (Col 4) ── */}
         <Card variant="default" className="md:col-span-6 lg:col-span-4 flex flex-col justify-between interactive-card group">
@@ -677,7 +839,7 @@ function BentoDashboard() {
                   className={`w-full flex items-center justify-between p-2.5 rounded-lg border transition-all text-left cursor-pointer active:scale-[0.99] ${
                     p.id === activeProjectId
                       ? "bg-[var(--accent-purple)]/10 border-[var(--accent-purple)]/50 text-foreground shadow-xs"
-                      : "bg-card/40 border-border/40 text-muted-foreground hover:bg-white/5 hover:text-foreground hover:border-border/80"
+                      : "bg-card/40 border-border/40 text-muted-foreground hover:bg-accent/50 hover:text-foreground hover:border-border/80"
                   }`}
                 >
                   <div className="flex items-center gap-2 min-w-0">
@@ -694,7 +856,7 @@ function BentoDashboard() {
 
           <CardFooter className="pt-2 border-t border-border/30 flex items-center justify-between text-[11px] text-muted-foreground">
             <span>{activeProject ? activeProject.name : "None selected"}</span>
-            <Link href="/workspace" prefetch={false} className="text-[var(--accent-purple)] hover:underline flex items-center gap-1 group">
+            <Link href="/workspace" className="text-[var(--accent-purple)] hover:underline flex items-center gap-1 group">
               <span>IDE Files</span>
               <ChevronRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform motion-reduce:group-hover:translate-x-0" />
             </Link>
@@ -733,7 +895,7 @@ function BentoDashboard() {
                 <p className="text-muted-foreground">No sessions for this project yet.</p>
                 <p className="text-[11px] text-muted-foreground/70 mt-0.5 mb-2">Paste compiler errors in the workspace to record diagnostics.</p>
                 <Button variant="ai-outline" size="sm" asChild className="text-xs">
-                  <Link href="/workspace" prefetch={false}>Start Session</Link>
+                  <Link href="/workspace">Start Session</Link>
                 </Button>
               </div>
             ) : (
@@ -763,7 +925,7 @@ function BentoDashboard() {
 
           <CardFooter className="pt-2 border-t border-border/30 flex items-center justify-between text-[11px] text-muted-foreground">
             <span>Synchronized with cloud</span>
-            <Link href="/workspace" prefetch={false} className="text-[var(--accent-purple)] hover:underline flex items-center gap-1 group">
+            <Link href="/workspace" className="text-[var(--accent-purple)] hover:underline flex items-center gap-1 group">
               <span>Open in Workspace</span>
               <ChevronRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform motion-reduce:group-hover:translate-x-0" />
             </Link>
@@ -789,7 +951,7 @@ function BentoDashboard() {
               asChild
               className="w-full justify-start gap-2 h-9 text-xs border-border/60 hover:border-[var(--accent-purple)]/50 hover:bg-[var(--accent-purple)]/10 active:scale-[0.99] transition-all"
             >
-              <Link href="/workspace" prefetch={false}>
+              <Link href="/workspace">
                 <Zap className="h-3.5 w-3.5 text-[var(--accent-purple)]" />
                 <span>New Debug Session</span>
               </Link>
@@ -801,7 +963,7 @@ function BentoDashboard() {
               asChild
               className="w-full justify-start gap-2 h-9 text-xs border-border/60 hover:border-[var(--color-emerald)]/50 hover:bg-[var(--color-emerald)]/10 active:scale-[0.99] transition-all"
             >
-              <Link href="/workspace" prefetch={false}>
+              <Link href="/workspace">
                 <FileCode className="h-3.5 w-3.5 text-[var(--color-emerald)]" />
                 <span>Upload Firmware (.c, .ino)</span>
               </Link>
@@ -813,7 +975,7 @@ function BentoDashboard() {
               asChild
               className="w-full justify-start gap-2 h-9 text-xs border-border/60 hover:border-[var(--color-info-blue)]/50 hover:bg-[var(--color-info-blue)]/10 active:scale-[0.99] transition-all"
             >
-              <Link href="/workspace" prefetch={false}>
+              <Link href="/workspace">
                 <FileText className="h-3.5 w-3.5 text-[var(--color-info-blue)]" />
                 <span>Upload Datasheet (.pdf)</span>
               </Link>
@@ -823,9 +985,9 @@ function BentoDashboard() {
               variant="outline"
               size="sm"
               asChild
-              className="w-full justify-start gap-2 h-9 text-xs border-border/60 hover:bg-white/5 active:scale-[0.99] transition-all"
+              className="w-full justify-start gap-2 h-9 text-xs border-border/60 hover:bg-accent/60 active:scale-[0.99] transition-all"
             >
-              <Link href="/workspace" prefetch={false}>
+              <Link href="/workspace">
                 <ExternalLink className="h-3.5 w-3.5 text-muted-foreground" />
                 <span>Open IDE Workspace</span>
               </Link>
@@ -912,8 +1074,8 @@ function BentoDashboard() {
           </CardContent>
 
           <CardFooter className="pt-2 border-t border-border/30 text-[11px] text-muted-foreground flex items-center justify-between">
-            <span>Grounded on ChromaDB + Neon PostgreSQL</span>
-            <Link href="/workspace" prefetch={false} className="text-[var(--accent-purple)] hover:underline flex items-center gap-1">
+            <span>Grounded on PostgreSQL Hybrid RAG</span>
+            <Link href="/workspace" className="text-[var(--accent-purple)] hover:underline flex items-center gap-1">
               <span>Manage Repository</span>
               <ChevronRight className="h-3 w-3" />
             </Link>
@@ -954,7 +1116,7 @@ function BentoDashboard() {
                   Upload MCU technical reference manuals (PDF) to ground fixes in register maps.
                 </p>
                 <Button variant="outline" size="sm" asChild className="text-xs">
-                  <Link href="/workspace" prefetch={false}>Upload Datasheet</Link>
+                  <Link href="/workspace">Upload Datasheet</Link>
                 </Button>
               </div>
             ) : (
@@ -980,7 +1142,7 @@ function BentoDashboard() {
 
           <CardFooter className="pt-2 border-t border-border/30 text-[11px] text-muted-foreground flex items-center justify-between">
             <span>RAG context auto-injected during diagnosis</span>
-            <Link href="/workspace" prefetch={false} className="text-[var(--accent-purple)] hover:underline flex items-center gap-1 group">
+            <Link href="/workspace" className="text-[var(--accent-purple)] hover:underline flex items-center gap-1 group">
               <span>Upload Manual</span>
               <ChevronRight className="h-3 w-3 group-hover:translate-x-0.5 transition-transform motion-reduce:group-hover:translate-x-0" />
             </Link>
@@ -993,6 +1155,14 @@ function BentoDashboard() {
         open={createDialogOpen}
         onOpenChange={setCreateDialogOpen}
         onCreate={handleCreateProject}
+      />
+      <DeleteProjectDialog
+        open={Boolean(projectToDelete)}
+        project={projectToDelete}
+        onOpenChange={(open) => {
+          if (!open) setProjectToDelete(null);
+        }}
+        onConfirmDelete={handleConfirmDeleteProject}
       />
     </section>
   );
@@ -1042,7 +1212,7 @@ function CapabilitiesOverview() {
           </div>
           <h3 className="font-semibold text-base mb-1.5 text-foreground">Datasheet RAG Grounding</h3>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            ChromaDB vector embeddings index your hardware datasheets. Proposed code fixes cite confirmed register bitmasks, peripheral clocks, and pinout specs.
+            PostgreSQL hybrid retrieval (BM25 + pgvector) indexes your hardware datasheets so fixes cite register bitmasks and pinout specs.
           </p>
         </Card>
       </div>
@@ -1070,7 +1240,7 @@ function InteractiveDemoReference() {
           </p>
           <div className="mt-6 flex items-center gap-3">
             <Button variant="ai" size="sm" asChild>
-              <Link href="/workspace" prefetch={false}>
+              <Link href="/workspace">
                 <span>Try in Workspace</span>
                 <ArrowRight className="ml-1.5 h-3.5 w-3.5" />
               </Link>

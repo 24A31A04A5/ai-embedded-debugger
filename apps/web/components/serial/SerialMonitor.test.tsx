@@ -24,8 +24,16 @@ describe("SerialMonitor lifecycle", () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     // Reset singleton instances between tests to avoid state pollution
-    (MockSerialConnectionImpl as any).instance = null;
-    (WebSerialConnection as any).instance = null;
+    (
+      MockSerialConnectionImpl as unknown as {
+        instance: MockSerialConnectionImpl | null;
+      }
+    ).instance = null;
+    (
+      WebSerialConnection as unknown as {
+        instance: WebSerialConnection | null;
+      }
+    ).instance = null;
   });
 
   it("keeps the mock connection stable across rerenders and cleans it up in Strict Mode", async () => {

@@ -4,6 +4,7 @@ import React, { useRef, useState } from "react";
 import {
   Clock,
   Circle,
+  Download,
   FileCode,
   FileText,
   FolderOpen,
@@ -72,6 +73,7 @@ interface ProjectFilesPanelProps {
   onUpload: (file: File) => void;
   onSelectFile: (fileId: string) => void;
   onDeleteFile: (fileId: string) => void;
+  onDownloadFile?: (fileId: string) => void;
   sessions: DebugSessionSummary[];
   activeSessionId: string | null;
   onSelectSession: (id: string) => void;
@@ -90,6 +92,7 @@ export function ProjectFilesPanel({
   onUpload,
   onSelectFile,
   onDeleteFile,
+  onDownloadFile,
   sessions,
   activeSessionId,
   onSelectSession,
@@ -167,7 +170,7 @@ export function ProjectFilesPanel({
         </div>
         <div className="space-y-1">
           {openEditors.length === 0 ? (
-            <div className="rounded-md border border-dashed border-border/40 bg-white/[0.02] px-2.5 py-2 text-[11px] text-muted-foreground/50">
+            <div className="rounded-md border border-dashed border-border/40 bg-muted/20 px-2.5 py-2 text-[11px] text-muted-foreground/60">
               No files open.
             </div>
           ) : (
@@ -277,7 +280,7 @@ export function ProjectFilesPanel({
               className="group mt-2 flex w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border/50 bg-card/20 px-3 py-5 text-center transition-all duration-150 hover:border-foreground/20 hover:bg-foreground/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-foreground/20"
               onClick={() => inputRef.current?.click()}
             >
-              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-white/5 border border-border/40 group-hover:border-foreground/20 text-muted-foreground group-hover:text-foreground transition-all duration-150">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted/40 border border-border/40 group-hover:border-foreground/20 text-muted-foreground group-hover:text-foreground transition-all duration-150">
                 <Upload className="h-4 w-4" />
               </div>
               <span className="text-[11px] text-muted-foreground leading-snug">
@@ -367,6 +370,12 @@ export function ProjectFilesPanel({
                     <FileCode />
                     Open {f.filename}
                   </ContextMenuItem>
+                  {onDownloadFile && (
+                    <ContextMenuItem onSelect={() => onDownloadFile(f.id)}>
+                      <Download />
+                      Download
+                    </ContextMenuItem>
+                  )}
                   <ContextMenuSeparator />
                   <ContextMenuItem
                     variant="destructive"

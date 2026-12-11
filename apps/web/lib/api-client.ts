@@ -162,6 +162,58 @@ export type DebugRequestPayload = {
   board_type?: BoardType;
 };
 
+/* ── Compiler Verification types ── */
+
+export type VerifyDiagnostic = {
+  file: string;
+  line: number | null;
+  column: number | null;
+  severity: "error" | "warning" | "note" | "info";
+  message: string;
+};
+
+export type VerifyResponse = {
+  available: boolean;
+  supported: boolean;
+  success: boolean;
+  board_type: string;
+  fqbn?: string | null;
+  toolchain?: string | null;
+  compiler_output: string;
+  diagnostics: VerifyDiagnostic[];
+  duration_ms: number;
+  program_bytes?: number | null;
+  ram_bytes?: number | null;
+  unavailable_reason?: string | null;
+};
+
+export type VerifyBoardCapability = {
+  board_type: string;
+  supported: boolean;
+  fqbn?: string | null;
+  toolchain?: string | null;
+  reason?: string | null;
+};
+
+export type VerifyCapabilitiesResponse = {
+  arduino_cli_found: boolean;
+  installed_cores: string[];
+  boards: VerifyBoardCapability[];
+};
+
+export type SystemStatusResponse = {
+  api_status: "ok" | "degraded";
+  version: string;
+  database_reachable: boolean;
+  ai_provider: string;
+  ai_model: string;
+  ai_configured: boolean;
+  rag_backend: string;
+  storage_backend: string;
+  compiler_verify_enabled: boolean;
+  compiler_verify_mode: string;
+};
+
 export class ApiError extends Error {
   constructor(
     message: string,
@@ -309,6 +361,10 @@ export function useApiClient() {
           method: "POST",
           body: JSON.stringify({ name, description }),
         }),
+      deleteProject: (projectId: string): Promise<null> =>
+        fetchWithAuth(`/projects/${projectId}`, { method: "DELETE" }),
+      getSystemStatus: (): Promise<SystemStatusResponse> =>
+        fetchWithAuth("/system/status"),
 
       // ── Debug (non-streaming, Phase 11.1 fallback) ──
       analyzeDebug: (
@@ -538,8 +594,37 @@ export function useApiClient() {
       getFileContent: (projectId: string, fileId: string): Promise<ProjectFileContent> =>
         fetchWithAuth(`/projects/${projectId}/files/${fileId}`),
 
+      updateFile: (
+        projectId: string,
+        fileId: string,
+        content: string,
+        filename?: string
+      ): Promise<ProjectFileMetadata> =>
+        fetchWithAuth(`/projects/${projectId}/files/${fileId}`, {
+          method: "PUT",
+          body: JSON.stringify({ content, filename }),
+        }),
+
       deleteFile: (projectId: string, fileId: string): Promise<null> =>
         fetchWithAuth(`/projects/${projectId}/files/${fileId}`, { method: "DELETE" }),
+
+      // ── Verify (Real Compiler) ──
+      getVerifyCapabilities: (): Promise<VerifyCapabilitiesResponse> =>
+        fetchWithAuth("/verify/capabilities"),
+
+      verifyProject: (
+        projectId: string,
+        payload: {
+          board_type: BoardType;
+          filename: string;
+          content: string;
+          files?: Array<{ filename: string; content: string }>;
+        }
+      ): Promise<VerifyResponse> =>
+        fetchWithAuth(`/projects/${projectId}/verify`, {
+          method: "POST",
+          body: JSON.stringify(payload),
+        }),
 
       // ── Sessions (Phase 2.2) ──
       createSession: (

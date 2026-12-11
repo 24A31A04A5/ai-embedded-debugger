@@ -125,6 +125,7 @@ const LANGUAGE_MAP: Record<string, string> = {
   cc: "cpp",
   h: "cpp",
   hpp: "cpp",
+  ino: "cpp",
   bash: "bash",
   sh: "bash",
   json: "json",
@@ -135,7 +136,12 @@ const LANGUAGE_MAP: Record<string, string> = {
   go: "go",
   java: "java",
   markdown: "markdown",
+  text: "plaintext",
 };
+
+function normalizeCodeForComparison(code: string): string {
+  return code.replace(/\r\n?/g, "\n");
+}
 
 /**
  * Monaco Diff Preview - Side-by-side original vs AI suggested fix
@@ -183,7 +189,7 @@ export function CodeDiffPreview({
     setMounted(true);
   }, []);
 
-  const monacoTheme = resolvedTheme === "dark" ? "vs-dark" : "light";
+  const monacoTheme = resolvedTheme === "dark" ? "vs-dark" : "vs";
   const monacoLanguage = LANGUAGE_MAP[language] || "plaintext";
 
   // Safety validation state
@@ -192,77 +198,110 @@ export function CodeDiffPreview({
 
   // Stale detection state
   const [showStaleWarning, setShowStaleWarning] = useState(false);
-  const isStale = suggestedCodeHash && currentCode && computeSimpleHash(currentCode) !== suggestedCodeHash;
+  const staleAcknowledgedRef = useRef(false);
+  const isStale = Boolean(
+    !fixApplied &&
+      suggestedCodeHash &&
+      computeSimpleHash(normalizeCodeForComparison(currentCode)) !== suggestedCodeHash
+  );
 
-  // Check stale on mount and when currentCode changes
+  // Reset acknowledgment and auto-clear stale warning if code reverts to analyzed snapshot
   useEffect(() => {
-    if (isStale) {
-      setShowStaleWarning(true);
-    } else {
-      // Close warning if stale condition clears (e.g., user reverted to analyzed code)
+    staleAcknowledgedRef.current = false;
+    if (!isStale) {
       setShowStaleWarning(false);
     }
-  }, [isStale]);
+  }, [isStale, currentCode, suggestedCode, suggestedCodeHash]);
 
-  // Handle Apply Fix click
-  const handleApplyFix = useCallback(() => {
+  // Escape closes topmost dialog first: SafetyValidation -> StaleWarning -> Preview Fix modal
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (validationOpen) {
+        event.preventDefault();
+        event.stopPropagation();
+        staleAcknowledgedRef.current = false;
+        setValidationOpen(false);
+        return;
+      }
+      if (showStaleWarning) {
+        event.preventDefault();
+        event.stopPropagation();
+        setShowStaleWarning(false);
+        return;
+      }
+      if (onClose) {
+        event.preventDefault();
+        event.stopPropagation();
+        onClose();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [validationOpen, showStaleWarning, onClose]);
+
+  const runSafetyValidationAndApply = useCallback(() => {
     if (!onApplyFix || suggestedCode === undefined) return;
 
-    // Block if content is stale - this is a critical issue
-    if (isStale) {
-      setShowStaleWarning(true);
-      return;
-    }
-
-    // Run safety check
     const result = validateFixSafety(suggestedCode, currentCode, filename, isFullFileReplacement);
     setValidationResult(result);
 
     if (!result.isSafe) {
-      // Block application due to critical issues (empty, placeholder)
       setValidationOpen(true);
       return;
     }
 
-    // Auto-apply if safe and no warnings
     if (result.warnings.length === 0) {
       onApplyFix(suggestedCode);
     } else {
       setValidationOpen(true);
     }
-  }, [onApplyFix, suggestedCode, currentCode, filename, isFullFileReplacement, isStale]);
+  }, [onApplyFix, suggestedCode, currentCode, filename, isFullFileReplacement]);
+
+  // Handle Apply Fix click
+  const handleApplyFix = useCallback(() => {
+    if (!onApplyFix || suggestedCode === undefined) return;
+
+    if (isStale && !staleAcknowledgedRef.current) {
+      setShowStaleWarning(true);
+      return;
+    }
+
+    runSafetyValidationAndApply();
+  }, [onApplyFix, suggestedCode, isStale, runSafetyValidationAndApply]);
 
   useEffect(() => {
     onApplyHandlerReady?.(handleApplyFix);
     return () => onApplyHandlerReady?.(null);
   }, [handleApplyFix, onApplyHandlerReady]);
 
+  const closeValidationDialog = useCallback(() => {
+    staleAcknowledgedRef.current = false;
+    setValidationOpen(false);
+  }, []);
+
   // Handle confirm apply with warnings
   const handleConfirmApply = useCallback(() => {
     if (!onApplyFix || !suggestedCode) return;
 
-    // Re-check stale status at click time to prevent race condition
-    if (isStale) {
+    if (isStale && !staleAcknowledgedRef.current) {
       setValidationOpen(false);
-      setShowStaleWarning(true);  // Show stale warning instead
+      setShowStaleWarning(true);
       return;
     }
 
-    onApplyFix(suggestedCode);
+    staleAcknowledgedRef.current = false;
     setValidationOpen(false);
+    onApplyFix(suggestedCode);
   }, [onApplyFix, suggestedCode, isStale]);
 
-  // Handle confirm stale content (force apply despite change)
+  // Handle confirm stale content -> dismiss stale warning and proceed through safety validation
   const handleConfirmStaleApply = useCallback(() => {
-    if (!onApplyFix || !suggestedCode) return;
-    // Re-check stale status at click time to prevent race condition
-    if (!isStale) {
-      setShowStaleWarning(false);
-      return;
-    }
-    onApplyFix(suggestedCode);
+    staleAcknowledgedRef.current = true;
     setShowStaleWarning(false);
-  }, [onApplyFix, suggestedCode, isStale]);
+    runSafetyValidationAndApply();
+  }, [runSafetyValidationAndApply]);
 
   // Handle export patch
   const handleExportPatch = useCallback(() => {
@@ -359,37 +398,42 @@ export function CodeDiffPreview({
     renderLineHighlight: "none" as const,
   };
 
-  // Safety validation dialog
-  const SafetyValidationDialog = () => {
-    if (!validationResult || !validationOpen) return null;
-
-    const hasBlocking = validationResult.blockingIssues.length > 0;
-    const hasWarnings = validationResult.warnings.length > 0;
-    const isSafe = validationResult.isSafe;
-
-    return (
-      <div className="absolute inset-0 bg-black/50 flex items-center justify-center z-10 rounded-xl p-4">
-        <div className="bg-card rounded-xl border border-border/60 p-4 w-full max-w-sm">
+  const safetyValidationDialogNode =
+    validationResult && validationOpen ? (
+      <div
+        className="absolute inset-0 z-30 flex items-center justify-center rounded-xl bg-black/50 p-4"
+        role="alertdialog"
+        aria-modal="true"
+        aria-label="Safety Check"
+        onClick={(event) => {
+          event.stopPropagation();
+          closeValidationDialog();
+        }}
+      >
+        <div
+          className="w-full max-w-sm rounded-xl border border-border/60 bg-card p-4 shadow-xl"
+          onClick={(event) => event.stopPropagation()}
+        >
           <div className="flex items-start gap-3">
-            <FileWarning className="h-5 w-5 text-warning shrink-0 mt-0.5" />
+            <FileWarning className="mt-0.5 h-5 w-5 shrink-0 text-warning" />
             <div className="flex-1 space-y-2">
               <h4 className="text-sm font-semibold text-foreground">
                 Safety Check
               </h4>
-              {hasBlocking && (
-                <div className="bg-destructive/10 border border-destructive/30 rounded-lg p-2.5">
-                  <p className="text-xs text-destructive font-medium">Blocking Issues:</p>
-                  <ul className="text-xs text-foreground/80 ml-2 list-disc list-inside">
+              {validationResult.blockingIssues.length > 0 && (
+                <div className="rounded-lg border border-destructive/30 bg-destructive/10 p-2.5">
+                  <p className="text-xs font-medium text-destructive">Blocking Issues:</p>
+                  <ul className="ml-2 list-inside list-disc text-xs text-foreground/80">
                     {validationResult.blockingIssues.map((issue, i) => (
                       <li key={i}>{issue}</li>
                     ))}
                   </ul>
                 </div>
               )}
-              {hasWarnings && (
-                <div className="bg-warning/10 border border-warning/30 dark:bg-warning/5 dark:border-warning/60 rounded-lg p-2.5">
-                  <p className="text-xs text-warning font-medium">Warnings:</p>
-                  <ul className="text-xs text-foreground/80 ml-2 list-disc list-inside">
+              {validationResult.warnings.length > 0 && (
+                <div className="rounded-lg border border-warning/30 bg-warning/10 p-2.5 dark:border-warning/60 dark:bg-warning/5">
+                  <p className="text-xs font-medium text-warning">Warnings:</p>
+                  <ul className="ml-2 list-inside list-disc text-xs text-foreground/80">
                     {validationResult.warnings.map((warning, i) => (
                       <li key={i}>{warning}</li>
                     ))}
@@ -398,30 +442,42 @@ export function CodeDiffPreview({
               )}
             </div>
           </div>
-          <div className="flex justify-end gap-2 mt-3">
-            {hasBlocking ? (
+          <div className="mt-3 flex justify-end gap-2">
+            {validationResult.blockingIssues.length > 0 ? (
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 className="text-xs"
-                onClick={() => setValidationOpen(false)}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  closeValidationDialog();
+                }}
               >
                 Close
               </Button>
             ) : (
               <>
                 <Button
+                  type="button"
                   variant="ghost"
                   size="sm"
                   className="text-xs"
-                  onClick={() => setValidationOpen(false)}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    closeValidationDialog();
+                  }}
                 >
                   Cancel
                 </Button>
                 <Button
+                  type="button"
                   size="sm"
                   className="text-xs"
-                  onClick={handleConfirmApply}
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    handleConfirmApply();
+                  }}
                 >
                   Apply Anyway
                 </Button>
@@ -430,50 +486,64 @@ export function CodeDiffPreview({
           </div>
         </div>
       </div>
-    );
-  };
+    ) : null;
 
-  // Stale content warning dialog
-  const StaleWarningDialog = () => {
-    if (!showStaleWarning) return null;
-
-    return (
-      <div className="absolute inset-0 bg-black/50 flex items-center justify-center z-10 rounded-xl p-4">
-        <div className="bg-card rounded-xl border border-border/60 p-4 w-full max-w-sm">
-          <div className="flex items-start gap-3">
-            <AlertTriangle className="h-5 w-5 text-warning shrink-0 mt-0.5" />
-            <div className="flex-1 space-y-2">
-              <h4 className="text-sm font-semibold text-foreground">
-                Code Has Changed
-              </h4>
-              <p className="text-xs text-muted-foreground">
-                The code in the editor has been modified since this fix was suggested.
-                Applying the fix may not produce the expected results.
-              </p>
-            </div>
-          </div>
-          <div className="flex justify-end gap-2 mt-3">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-xs"
-              onClick={() => setShowStaleWarning(false)}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              size="sm"
-              className="text-xs"
-              onClick={handleConfirmStaleApply}
-            >
-              Apply Anyway
-            </Button>
+  const staleWarningDialogNode = showStaleWarning ? (
+    <div
+      className="absolute inset-0 z-30 flex items-center justify-center rounded-xl bg-black/50 p-4"
+      role="alertdialog"
+      aria-modal="true"
+      aria-label="Code Has Changed"
+      onClick={(event) => {
+        event.stopPropagation();
+        setShowStaleWarning(false);
+      }}
+    >
+      <div
+        className="w-full max-w-sm rounded-xl border border-border/60 bg-card p-4 shadow-xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <div className="flex items-start gap-3">
+          <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" />
+          <div className="flex-1 space-y-2">
+            <h4 className="text-sm font-semibold text-foreground">
+              Code Has Changed
+            </h4>
+            <p className="text-xs text-muted-foreground">
+              The code in the editor has been modified since this fix was suggested.
+              Applying the fix may not produce the expected results.
+            </p>
           </div>
         </div>
+        <div className="mt-3 flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="text-xs"
+            onClick={(event) => {
+              event.stopPropagation();
+              setShowStaleWarning(false);
+            }}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            className="text-xs"
+            onClick={(event) => {
+              event.stopPropagation();
+              handleConfirmStaleApply();
+            }}
+          >
+            Apply Anyway
+          </Button>
+        </div>
       </div>
-    );
-  };
+    </div>
+  ) : null;
 
   // Stacked/mobile layout
   if (window.innerWidth < 640) {
@@ -483,16 +553,17 @@ export function CodeDiffPreview({
           <span className="text-[10px] font-medium uppercase tracking-wider">Diff Preview</span>
           {onClose && (
             <button
+              type="button"
               onClick={onClose}
-              className="text-muted-foreground hover:text-foreground cursor-pointer"
+              className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
               aria-label="Close diff preview"
             >
               <X className="h-4 w-4" />
             </button>
           )}
         </div>
-        <SafetyValidationDialog />
-        <StaleWarningDialog />
+        {safetyValidationDialogNode}
+        {staleWarningDialogNode}
         <div className="flex-1 min-h-0 overflow-hidden lg:grid lg:grid-cols-2">
           {/* Original Code */}
           <div className="flex flex-col border-r border-border/30">
@@ -608,13 +679,16 @@ export function CodeDiffPreview({
 
   // Desktop: side-by-side layout
   return (
-    <div className="flex-1 flex flex-col overflow-hidden" data-diff-preview>
-      <div className="flex items-center justify-between px-3 py-2 border-b border-border/60 bg-muted/40 sm:hidden">
-        <span className="text-[10px] font-medium uppercase tracking-wider">Diff Preview</span>
+    <div className="relative flex-1 flex flex-col overflow-hidden" data-diff-preview>
+      <div className="flex items-center justify-between px-3 py-2 border-b border-border/60 bg-muted/40">
+        <span className="text-[10px] font-medium uppercase tracking-wider">
+          Diff Preview · {filename}
+        </span>
         {onClose && (
           <button
+            type="button"
             onClick={onClose}
-            className="text-muted-foreground hover:text-foreground cursor-pointer"
+            className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground cursor-pointer"
             aria-label="Close diff preview"
           >
             <X className="h-4 w-4" />
@@ -622,16 +696,16 @@ export function CodeDiffPreview({
         )}
       </div>
 
-      <SafetyValidationDialog />
-      <StaleWarningDialog />
+      {safetyValidationDialogNode}
+      {staleWarningDialogNode}
 
-      <div className="flex-1 min-w-0 overflow-hidden bg-background sm:grid sm:grid-cols-2">
+      <div className="flex-1 min-w-0 min-h-0 overflow-hidden bg-background sm:grid sm:grid-cols-2">
         {/* Original Code Pane */}
-        <div className="flex flex-col border-r border-border/30">
+        <div className="flex min-h-0 flex-col border-r border-border/30">
           <div className="px-3 py-2 border-b border-border/60 bg-muted/40 text-[10px] font-medium uppercase tracking-wider">
             Original ({filename})
           </div>
-          <div className="flex-1 overflow-auto p-2">
+          <div className="min-h-[160px] flex-1 overflow-auto p-2">
             <MonacoEditor
               height="100%"
               width="100%"
@@ -645,7 +719,7 @@ export function CodeDiffPreview({
         </div>
 
         {/* AI Suggested Fix Pane */}
-        <div className="flex flex-col">
+        <div className="flex min-h-0 flex-col">
           <div className="px-3 py-2 border-b border-border/60 bg-muted/40 text-[10px] font-medium uppercase tracking-wider flex items-center justify-between">
             <span>AI Suggested Fix</span>
             {!isFullFileReplacement && (
@@ -654,7 +728,7 @@ export function CodeDiffPreview({
               </span>
             )}
           </div>
-          <div className="flex-1 overflow-auto p-2">
+          <div className="min-h-[160px] flex-1 overflow-auto p-2">
             <MonacoEditor
               height="100%"
               width="100%"

@@ -6,10 +6,15 @@ import WorkspacePage from "@/app/workspace/page";
 
 const mocks = vi.hoisted(() => ({
   getProjects: vi.fn(),
+  createProject: vi.fn(),
+  deleteProject: vi.fn(),
   listFiles: vi.fn(),
   listSessions: vi.fn(),
   uploadFile: vi.fn(),
+  updateFile: vi.fn(),
   getFileContent: vi.fn(),
+  verifyProject: vi.fn(),
+  getVerifyCapabilities: vi.fn(),
   createSession: vi.fn(),
   deleteFile: vi.fn(),
   getSession: vi.fn(),
@@ -24,17 +29,84 @@ vi.mock("@/lib/api-client", () => ({
 
 vi.mock("@/components/workspace", () => ({
   WorkspaceHeader: ({
+    activeProject,
+    projects = [],
+    onSelectProject,
+    onCreateProject,
+    onDeleteProject,
     canAnalyze,
     onAnalyze,
     onToggleMobileSidebar,
+    canSave,
+    onSave,
+    canSaveAs,
+    onSaveAs,
+    canDownload,
+    onDownload,
+    canVerify,
+    onVerify,
+    verifyDisabledReason,
+    onBoardChange,
   }: {
+    activeProject?: { id: string; name: string };
+    projects?: Array<{ id: string; name: string }>;
+    onSelectProject?: (id: string) => void;
+    onCreateProject?: () => void;
+    onDeleteProject?: (project: { id: string; name: string }) => void;
     canAnalyze: boolean;
     onAnalyze: () => void;
     onToggleMobileSidebar: () => void;
+    canSave?: boolean;
+    onSave?: () => void;
+    canSaveAs?: boolean;
+    onSaveAs?: () => void;
+    canDownload?: boolean;
+    onDownload?: () => void;
+    canVerify?: boolean;
+    onVerify?: () => void;
+    verifyDisabledReason?: string;
+    onBoardChange?: (board: "esp32" | "arduino-uno" | "stm32") => void;
   }) => (
     <header>
+      <span data-testid="active-project-name">{activeProject?.name ?? ""}</span>
       <button type="button" onClick={onToggleMobileSidebar}>
         Open file explorer
+      </button>
+      <button type="button" onClick={() => onCreateProject?.()}>
+        New Project
+      </button>
+      {projects.map((proj) => (
+        <button key={proj.id} type="button" onClick={() => onSelectProject?.(proj.id)}>
+          Switch {proj.name}
+        </button>
+      ))}
+      {activeProject && (
+        <button type="button" onClick={() => onDeleteProject?.(activeProject)}>
+          Delete Active Project
+        </button>
+      )}
+      <button type="button" onClick={() => onBoardChange?.("arduino-uno")}>
+        Select Arduino Uno
+      </button>
+      <button type="button" onClick={() => onBoardChange?.("stm32")}>
+        Select STM32
+      </button>
+      <button type="button" disabled={!canSave} onClick={onSave}>
+        Save
+      </button>
+      <button type="button" disabled={!canSaveAs} onClick={onSaveAs}>
+        Save As
+      </button>
+      <button type="button" disabled={!canDownload} onClick={onDownload}>
+        Download
+      </button>
+      <button
+        type="button"
+        disabled={!canVerify}
+        title={verifyDisabledReason}
+        onClick={onVerify}
+      >
+        Verify
       </button>
       <button type="button" aria-label="Analyze with AI" disabled={!canAnalyze} onClick={onAnalyze}>
         Analyze
@@ -95,17 +167,30 @@ vi.mock("@/components/workspace", () => ({
     </section>
   ),
   DiagnosticTabs: ({
+    compilerOutput,
+    verifyDiagnostics = [],
+    verifySummary,
     serialLogs,
     onSerialChange,
     includeSerialLogsInAnalysis,
     onIncludeSerialLogsInAnalysisChange,
   }: {
+    compilerOutput: string;
+    verifyDiagnostics?: Array<{ file: string; line: number | null; severity: string; message: string }>;
+    verifySummary?: string | null;
     serialLogs: string;
     onSerialChange: (value: string) => void;
     includeSerialLogsInAnalysis: boolean;
     onIncludeSerialLogsInAnalysisChange: (include: boolean) => void;
   }) => (
     <div>
+      {verifySummary && <div data-testid="verify-summary">{verifySummary}</div>}
+      <pre data-testid="compiler-output">{compilerOutput}</pre>
+      {verifyDiagnostics.map((d, idx) => (
+        <div key={idx} data-testid="verify-diagnostic">
+          {`${d.severity}:${d.file}:${d.line}:${d.message}`}
+        </div>
+      ))}
       <textarea
         aria-label="Serial / UART Logs"
         value={serialLogs}
@@ -119,12 +204,38 @@ vi.mock("@/components/workspace", () => ({
       />
     </div>
   ),
-  CodeDiffPreview: () => null,
+  CodeDiffPreview: ({
+    onClose,
+    filename,
+  }: {
+    onClose?: () => void;
+    filename?: string;
+  }) => (
+    <div data-testid="mock-diff-preview">
+      <span>Diff Preview · {filename}</span>
+      <button type="button" aria-label="Close diff preview" onClick={onClose}>
+        Close
+      </button>
+    </div>
+  ),
   WorkspaceFooter: () => null,
 }));
 
 vi.mock("@/components/workspace/CreateProjectDialog", () => ({
-  CreateProjectDialog: () => null,
+  CreateProjectDialog: ({
+    open,
+    onCreate,
+  }: {
+    open: boolean;
+    onCreate: (name: string, description?: string) => Promise<void>;
+  }) =>
+    open ? (
+      <div role="dialog" aria-label="Create Project">
+        <button type="button" onClick={() => void onCreate("Project Beta", "Clean new project")}>
+          Confirm Create Project Beta
+        </button>
+      </div>
+    ) : null,
 }));
 
 vi.mock("@/components/navigation/PremiumNav", () => ({
@@ -158,13 +269,22 @@ vi.mock("@/components/ai", () => ({
     diagnosis,
     error,
     onRetry,
+    onPreviewFix,
+    canPreviewFix,
   }: {
     diagnosis: { problem_observed?: string } | null;
     error?: string | null;
     onRetry?: () => void;
+    onPreviewFix?: () => void;
+    canPreviewFix?: boolean;
   }) => (
     <section aria-label="AI Analysis">
       {diagnosis && <p role="status">{diagnosis.problem_observed}</p>}
+      {canPreviewFix && (
+        <button type="button" onClick={onPreviewFix}>
+          Preview Fix
+        </button>
+      )}
       {error && (
         <div role="alert">
           <p>{error}</p>
@@ -218,6 +338,7 @@ function makeFile(name = "sketch.ino", content = "void setup() {}") {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.localStorage.clear();
   vi.stubGlobal(
     "matchMedia",
     vi.fn().mockReturnValue({
@@ -227,12 +348,35 @@ beforeEach(() => {
     })
   );
   mocks.getProjects.mockResolvedValue([project]);
+  mocks.createProject.mockResolvedValue({ id: "project-2", name: "Project Beta" });
+  mocks.deleteProject.mockResolvedValue(null);
   mocks.listFiles.mockResolvedValue([]);
   mocks.listSessions.mockResolvedValue([]);
   mocks.uploadFile.mockResolvedValue(uploadedFile);
+  mocks.updateFile.mockResolvedValue(uploadedFile);
   mocks.getFileContent.mockResolvedValue({
     metadata: uploadedFile,
     content: "void setup() {}",
+  });
+  mocks.getVerifyCapabilities.mockResolvedValue({
+    arduino_cli_found: true,
+    installed_cores: ["arduino:avr", "esp32:esp32"],
+    boards: [
+      { board_type: "arduino-uno", supported: true, fqbn: "arduino:avr:uno", toolchain: "arduino-cli" },
+      { board_type: "esp32", supported: true, fqbn: "esp32:esp32:esp32", toolchain: "arduino-cli" },
+      { board_type: "stm32", supported: false, reason: "STM32 core is not installed." },
+    ],
+  });
+  mocks.verifyProject.mockResolvedValue({
+    available: true,
+    supported: true,
+    success: true,
+    board_type: "arduino-uno",
+    fqbn: "arduino:avr:uno",
+    toolchain: "arduino-cli",
+    compiler_output: "Verify succeeded for arduino:avr:uno",
+    diagnostics: [],
+    duration_ms: 420,
   });
   mocks.createSession.mockResolvedValue(sessionWithDiagnosis("Mocked timing diagnosis"));
 });
@@ -430,5 +574,288 @@ describe("Workspace upload and Analyze flow", () => {
     fireEvent.change(input, { target: { files: [makeFile()] } });
     expect(await screen.findByText("Mock upload failed")).not.toBeNull();
     expect(screen.getByTestId("active-file-name").textContent).toBe("");
+  });
+
+  it("supports Preview Fix -> Close -> Reopen without altering editor contents", async () => {
+    mocks.createSession.mockResolvedValueOnce({
+      id: "session-preview",
+      project_id: project.id,
+      title: "Preview test",
+      created_at: "2026-12-03T00:00:00Z",
+      updated_at: "2026-12-03T00:00:00Z",
+      messages: [
+        {
+          role: "assistant",
+          content: JSON.stringify({
+            problem_observed: "Missing semicolon",
+            corrected_code: "void setup() { int x = 1; }",
+          }),
+        },
+      ],
+    });
+
+    render(<WorkspacePage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open file explorer" }));
+    fireEvent.change(screen.getByLabelText("Upload source file"), {
+      target: { files: [makeFile()] },
+    });
+
+    const editor = (await screen.findByRole("textbox", {
+      name: "Monaco Editor",
+    })) as HTMLTextAreaElement;
+    await waitFor(() => expect(editor.value).toBe("void setup() {}"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Analyze editor" }));
+    await screen.findByRole("status");
+
+    // Open Preview Fix
+    fireEvent.click(screen.getByRole("button", { name: "Preview Fix" }));
+    expect(await screen.findByRole("dialog", { name: "Fix preview" })).toBeTruthy();
+
+    // Close via Close (X) button — editor code unchanged
+    fireEvent.click(screen.getByRole("button", { name: "Close diff preview" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog", { name: "Fix preview" })).toBeNull();
+    });
+    expect(editor.value).toBe("void setup() {}");
+
+    // Reopen Preview Fix again
+    fireEvent.click(screen.getByRole("button", { name: "Preview Fix" }));
+    expect(await screen.findByRole("dialog", { name: "Fix preview" })).toBeTruthy();
+  });
+
+  it("saves edits in place via updateFile and restores the active file on reload", async () => {
+    mocks.listFiles.mockResolvedValue([uploadedFile]);
+    const savedContent = "void setup() { pinMode(13, OUTPUT); }";
+    mocks.updateFile.mockResolvedValueOnce({
+      ...uploadedFile,
+      size_bytes: savedContent.length,
+    });
+
+    const firstRender = render(<WorkspacePage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open file explorer" }));
+    fireEvent.click(await screen.findByRole("button", { name: "sketch.ino" }));
+
+    const editor = (await screen.findByRole("textbox", {
+      name: "Monaco Editor",
+    })) as HTMLTextAreaElement;
+    await waitFor(() => expect(editor.value).toBe("void setup() {}"));
+
+    fireEvent.change(editor, { target: { value: savedContent } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(mocks.updateFile).toHaveBeenCalledWith(
+        project.id,
+        uploadedFile.id,
+        savedContent,
+        "sketch.ino"
+      );
+    });
+    expect(mocks.deleteFile).not.toHaveBeenCalled();
+
+    // Simulate reload by remounting cleanly with persisted localStorage keys
+    firstRender.unmount();
+    mocks.getFileContent.mockResolvedValueOnce({
+      metadata: uploadedFile,
+      content: savedContent,
+    });
+
+    render(<WorkspacePage />);
+    const reloadedEditor = (await screen.findByRole("textbox", {
+      name: "Monaco Editor",
+    })) as HTMLTextAreaElement;
+    await waitFor(() => expect(reloadedEditor.value).toBe(savedContent));
+  });
+
+  it("runs compiler verification and keeps unsupported boards disabled with honest reason", async () => {
+    mocks.listFiles.mockResolvedValue([uploadedFile]);
+    mocks.verifyProject.mockResolvedValueOnce({
+      available: true,
+      supported: true,
+      success: false,
+      board_type: "arduino-uno",
+      fqbn: "arduino:avr:uno",
+      toolchain: "arduino-cli",
+      compiler_output: "sketch.ino:2:3: error: 'missing' was not declared",
+      diagnostics: [
+        {
+          file: "sketch.ino",
+          line: 2,
+          column: 3,
+          severity: "error",
+          message: "'missing' was not declared",
+        },
+      ],
+      duration_ms: 850,
+    });
+
+    render(<WorkspacePage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open file explorer" }));
+    fireEvent.click(await screen.findByRole("button", { name: "sketch.ino" }));
+
+    const editor = (await screen.findByRole("textbox", {
+      name: "Monaco Editor",
+    })) as HTMLTextAreaElement;
+    await waitFor(() => expect(editor.value).toBe("void setup() {}"));
+
+    const verifyButton = screen.getByRole("button", { name: "Verify" }) as HTMLButtonElement;
+    expect(verifyButton.disabled).toBe(true);
+
+    // Unsupported board stays disabled and reports reason
+    fireEvent.click(screen.getByRole("button", { name: "Select STM32" }));
+    await waitFor(() => {
+      expect(verifyButton.disabled).toBe(true);
+      expect(verifyButton.title).toContain("STM32");
+    });
+
+    // Supported board enables Verify and surfaces structured compiler diagnostics
+    fireEvent.click(screen.getByRole("button", { name: "Select Arduino Uno" }));
+    await waitFor(() => expect(verifyButton.disabled).toBe(false));
+    fireEvent.click(verifyButton);
+
+    await waitFor(() => {
+      expect(mocks.verifyProject).toHaveBeenCalledWith(project.id, {
+        board_type: "arduino-uno",
+        filename: "sketch.ino",
+        content: "void setup() {}",
+      });
+    });
+    expect(await screen.findByTestId("verify-summary")).toBeTruthy();
+    expect(screen.getByTestId("verify-diagnostic").textContent).toContain(
+      "error:sketch.ino:2:'missing' was not declared"
+    );
+  });
+
+  it("isolates projects on create and switch with Save / Discard / Cancel guard", async () => {
+    const projectB = { id: "project-2", name: "Project Beta" };
+    const projectAFileContent = "void setup() { /* project A */ }";
+    mocks.listFiles.mockImplementation(async (projectId: string) =>
+      projectId === project.id ? [uploadedFile] : []
+    );
+    mocks.getFileContent.mockResolvedValue({
+      metadata: uploadedFile,
+      content: projectAFileContent,
+    });
+    mocks.updateFile.mockResolvedValue({
+      ...uploadedFile,
+      size_bytes: projectAFileContent.length + 10,
+    });
+
+    render(<WorkspacePage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open file explorer" }));
+    fireEvent.click(await screen.findByRole("button", { name: "sketch.ino" }));
+
+    const editor = (await screen.findByRole("textbox", {
+      name: "Monaco Editor",
+    })) as HTMLTextAreaElement;
+    await waitFor(() => expect(editor.value).toBe(projectAFileContent));
+
+    // Modify Project A code without saving and run Analyze so Project A has AI state too
+    fireEvent.change(editor, { target: { value: `${projectAFileContent}\n// dirty` } });
+    fireEvent.click(screen.getByRole("button", { name: "Analyze editor" }));
+    await screen.findByRole("status");
+
+    // Attempt New Project with unsaved changes -> prompts Cancel / Discard / Save
+    fireEvent.click(screen.getByRole("button", { name: "New Project" }));
+    expect(await screen.findByRole("dialog", { name: "Unsaved Changes" })).toBeTruthy();
+
+    // Cancel keeps Project A and edits untouched
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(editor.value).toBe(`${projectAFileContent}\n// dirty`);
+    expect(screen.getByTestId("active-project-name").textContent).toBe(project.name);
+
+    // Trigger New Project again and Discard -> create Project Beta -> starts empty with zero leakage
+    fireEvent.click(screen.getByRole("button", { name: "New Project" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm Create Project Beta" }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("active-project-name").textContent).toBe(projectB.name);
+      expect(editor.value).toBe("");
+      expect(screen.getByTestId("active-file-name").textContent).toBe("");
+      expect(screen.queryByRole("status")).toBeNull();
+    });
+
+    // Switch back to Project A -> restores only Project A's code cleanly
+    fireEvent.click(screen.getByRole("button", { name: `Switch ${project.name}` }));
+    await waitFor(() => {
+      expect(screen.getByTestId("active-project-name").textContent).toBe(project.name);
+      expect(editor.value).toBe(projectAFileContent);
+    });
+  });
+
+  it("supports Save As to new EmbedIQ file without overwriting and Download to computer", async () => {
+    mocks.listFiles.mockResolvedValue([uploadedFile]);
+    const copyFileMeta = {
+      ...uploadedFile,
+      id: "file-copy-2",
+      filename: "sketch_copy.ino",
+    };
+    mocks.uploadFile.mockResolvedValueOnce(copyFileMeta);
+
+    const createObjectUrlMock = vi.fn().mockReturnValue("blob:mock-download");
+    const revokeObjectUrlMock = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", {
+      configurable: true,
+      value: createObjectUrlMock,
+    });
+    Object.defineProperty(URL, "revokeObjectURL", {
+      configurable: true,
+      value: revokeObjectUrlMock,
+    });
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, "click")
+      .mockImplementation(() => {});
+
+    render(<WorkspacePage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open file explorer" }));
+    fireEvent.click(await screen.findByRole("button", { name: "sketch.ino" }));
+
+    const editor = (await screen.findByRole("textbox", {
+      name: "Monaco Editor",
+    })) as HTMLTextAreaElement;
+    await waitFor(() => expect(editor.value).toBe("void setup() {}"));
+
+    // Save As -> create a new file in the active EmbedIQ project
+    fireEvent.click(screen.getByRole("button", { name: "Save As" }));
+    const filenameInput = await screen.findByLabelText("Filename");
+    fireEvent.change(filenameInput, { target: { value: "sketch_copy.ino" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save Copy" }));
+
+    await waitFor(() => {
+      expect(mocks.uploadFile).toHaveBeenCalledOnce();
+      expect(screen.getByText(/Saved to EmbedIQ → ESP32 Project \/ sketch_copy\.ino/)).toBeTruthy();
+    });
+
+    // Download -> triggers distinct local computer download toast
+    fireEvent.click(screen.getByRole("button", { name: "Download" }));
+    expect(clickSpy).toHaveBeenCalledOnce();
+    expect(await screen.findByText(/Downloaded sketch_copy\.ino to computer/)).toBeTruthy();
+  });
+
+  it("deletes a project after explicit confirmation and clears active workspace state", async () => {
+    mocks.listFiles.mockResolvedValue([uploadedFile]);
+
+    render(<WorkspacePage />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open file explorer" }));
+    fireEvent.click(await screen.findByRole("button", { name: "sketch.ino" }));
+
+    const editor = (await screen.findByRole("textbox", {
+      name: "Monaco Editor",
+    })) as HTMLTextAreaElement;
+    await waitFor(() => expect(editor.value).toBe("void setup() {}"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete Active Project" }));
+    expect(await screen.findByText(/will permanently remove its uploaded firmware files/i)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete Project" }));
+
+    await waitFor(() => {
+      expect(mocks.deleteProject).toHaveBeenCalledWith(project.id);
+      expect(screen.getByText("No Project Selected")).toBeTruthy();
+    });
+    expect(window.localStorage.getItem("embediq.activeProjectId")).toBeNull();
+    expect(window.localStorage.getItem(`embediq.activeFileId.${project.id}`)).toBeNull();
   });
 });

@@ -121,7 +121,7 @@ export function EvidencePanel({ evidence, citations, groundedSummary }: Evidence
                   </p>
                 )}
                 {cite.relevant_snippet && (
-                  <div className="flex items-start gap-1.5 p-2 rounded-lg bg-black/20 text-[11px] font-mono text-foreground/80">
+                  <div className="flex items-start gap-1.5 p-2 rounded-lg border border-border/40 bg-muted/50 text-[11px] font-mono text-foreground/85">
                     <Quote className="h-3 w-3 shrink-0 mt-0.5 text-muted-foreground/60" />
                     <span className="break-words line-clamp-3">{cite.relevant_snippet}</span>
                   </div>

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import MonacoEditor, { type OnMount } from "@monaco-editor/react";
+import MonacoEditor, { type BeforeMount, type OnMount } from "@monaco-editor/react";
 import { useTheme } from "next-themes";
 
 interface CodeEditorProps {
@@ -9,6 +9,7 @@ interface CodeEditorProps {
   onChange: (val: string) => void;
   language?: string;
   placeholder?: string;
+  readOnly?: boolean;
 }
 
 // Map editor languages to Monaco languages
@@ -18,6 +19,7 @@ const LANGUAGE_MAP: Record<string, string> = {
   cc: "cpp",
   h: "cpp",
   hpp: "cpp",
+  ino: "cpp",
   bash: "bash",
   sh: "bash",
   json: "json",
@@ -28,30 +30,42 @@ const LANGUAGE_MAP: Record<string, string> = {
   go: "go",
   java: "java",
   markdown: "markdown",
+  text: "plaintext",
+  plaintext: "plaintext",
 };
 
 // Monaco editor options optimized for embedded debugging
-const MONACO_OPTIONS: Omit<Record<string, unknown>, "wrapLines" | "wordWrapStrategy" | "placeholder"> = {
+const MONACO_OPTIONS = {
   fontSize: 13,
-  fontFamily: "'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace",
   lineHeight: 24,
   letterSpacing: 0,
   tabSize: 2,
   insertSpaces: true,
-  wordWrap: "on",
+  wordWrap: "on" as const,
   minimap: {
     enabled: false,
   },
   scrollBeyondLastLine: false,
   folding: true,
-  foldingStrategy: "auto",
-  lineNumbers: "on",
+  foldingStrategy: "auto" as const,
+  lineNumbers: "on" as const,
   lineNumbersMinChars: 3,
-  roundedChars: false,
-  cursorBlinking: "smooth",
-  cursorStyle: "line",
+  cursorBlinking: "smooth" as const,
+  cursorStyle: "line" as const,
   smoothScrolling: true,
   mouseWheelZoom: false,
+  automaticLayout: true,
+  overviewRulerBorder: false,
+  hideCursorInOverviewRuler: true,
+  padding: {
+    top: 10,
+    bottom: 10,
+  },
+  scrollbar: {
+    verticalScrollbarSize: 8,
+    horizontalScrollbarSize: 8,
+    useShadows: false,
+  },
   quickSuggestions: {
     other: true,
     comments: false,
@@ -61,17 +75,67 @@ const MONACO_OPTIONS: Omit<Record<string, unknown>, "wrapLines" | "wordWrapStrat
     showKeywords: false,
     showSnippets: false,
   },
-  accessibilitySupport: "on",
-  cursorSurroundings: 0,
+  accessibilitySupport: "on" as const,
   selectionHighlight: true,
-  renderLineHighlight: "none",
+  renderLineHighlight: "line" as const,
   codeLenses: false,
 };
 
-// Type for the Monaco editor instance - matches IStandaloneCodeEditor
-type MonacoEditorInstance = {
-  getValue(): string;
-  setValue(value: string): void;
+let themesRegistered = false;
+
+const registerEmbedIQThemes: BeforeMount = (monaco) => {
+  if (themesRegistered) return;
+  themesRegistered = true;
+
+  monaco.editor.defineTheme("embediq-light", {
+    base: "vs",
+    inherit: true,
+    rules: [
+      { token: "comment", foreground: "737373", fontStyle: "italic" },
+      { token: "keyword", foreground: "171717", fontStyle: "bold" },
+      { token: "type", foreground: "404040" },
+      { token: "string", foreground: "525252" },
+      { token: "number", foreground: "262626" },
+    ],
+    colors: {
+      "editor.background": "#ffffff",
+      "editor.foreground": "#171717",
+      "editorLineNumber.foreground": "#a3a3a3",
+      "editorLineNumber.activeForeground": "#171717",
+      "editor.lineHighlightBackground": "#f5f5f5",
+      "editor.lineHighlightBorder": "#00000000",
+      "editor.selectionBackground": "#e5e5e5",
+      "editorCursor.foreground": "#171717",
+      "editorGutter.background": "#ffffff",
+      "editorIndentGuide.background1": "#e5e5e5",
+      "editorIndentGuide.activeBackground1": "#a3a3a3",
+    },
+  });
+
+  monaco.editor.defineTheme("embediq-dark", {
+    base: "vs-dark",
+    inherit: true,
+    rules: [
+      { token: "comment", foreground: "737373", fontStyle: "italic" },
+      { token: "keyword", foreground: "f5f5f5", fontStyle: "bold" },
+      { token: "type", foreground: "d4d4d4" },
+      { token: "string", foreground: "a3a3a3" },
+      { token: "number", foreground: "e5e5e5" },
+    ],
+    colors: {
+      "editor.background": "#141414",
+      "editor.foreground": "#ededed",
+      "editorLineNumber.foreground": "#525252",
+      "editorLineNumber.activeForeground": "#e5e5e5",
+      "editor.lineHighlightBackground": "#1c1c1c",
+      "editor.lineHighlightBorder": "#00000000",
+      "editor.selectionBackground": "#333333",
+      "editorCursor.foreground": "#f5f5f5",
+      "editorGutter.background": "#141414",
+      "editorIndentGuide.background1": "#262626",
+      "editorIndentGuide.activeBackground1": "#525252",
+    },
+  });
 };
 
 export function CodeEditor({
@@ -79,49 +143,31 @@ export function CodeEditor({
   onChange,
   language = "c",
   placeholder = "",
+  readOnly = false,
 }: CodeEditorProps) {
-  const editorRef = useRef<MonacoEditorInstance | null>(null);
+  const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
   const [mounted, setMounted] = useState(false);
   const { resolvedTheme } = useTheme();
 
-  // Ensure component is mounted before rendering Monaco (prevents SSR issues)
   useEffect(() => {
     setMounted(true);
   }, []);
 
-  // Handle editor mount
   const handleEditorDidMount: OnMount = (editor) => {
     editorRef.current = editor;
   };
 
-  // Handle value changes
   const handleEditorChange = (newValue: string | undefined) => {
+    if (readOnly) return;
     if (newValue !== undefined) {
       onChange(newValue);
     }
   };
 
-  // Get the monospace font from CSS variables
-  const getFontFamily = () => {
-    return "var(--font-geist-mono), 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace";
-  };
+  const fontFamily =
+    "var(--font-geist-mono), 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace";
+  const monacoTheme = resolvedTheme === "dark" ? "embediq-dark" : "embediq-light";
 
-  // Get Monaco theme based on Next.js theme
-  const getMonacoTheme = () => {
-    return resolvedTheme === "dark" ? "vs-dark" : "light";
-  };
-
-  // Handle value prop changes
-  useEffect(() => {
-    if (editorRef.current && value !== undefined) {
-      const currentValue = editorRef.current.getValue();
-      if (currentValue !== value) {
-        editorRef.current.setValue(value);
-      }
-    }
-  }, [value]);
-
-  // SSR fallback - renders a simple terminal-style view before Monaco loads
   if (!mounted) {
     return (
       <div className="relative flex-1 w-full min-h-0 overflow-hidden bg-background font-mono text-[13px] leading-6">
@@ -133,7 +179,7 @@ export function CodeEditor({
           />
           <div className="relative min-w-0 flex-1 overflow-hidden p-3">
             <pre
-              className="w-full h-full resize-none bg-transparent text-transparent caret-[var(--foreground)] selection:bg-[var(--foreground)]/25 selection:text-transparent placeholder:text-muted-foreground/30 font-mono text-[13px] leading-6 tracking-normal tab-size-2 outline-none whitespace-pre-wrap"
+              className="w-full h-full resize-none bg-transparent font-mono text-[13px] leading-6 tracking-normal tab-size-2 outline-none whitespace-pre-wrap"
               style={{
                 fontFamily: "var(--font-geist-mono)",
                 fontSize: "13px",
@@ -150,32 +196,32 @@ export function CodeEditor({
     );
   }
 
-  const editorOptions = {
-    ...MONACO_OPTIONS,
-    fontFamily: getFontFamily(),
-    wordWrap: "on" as const,
-    placeholder,
-  };
-
   return (
     <div className="relative flex-1 w-full min-h-0 overflow-hidden bg-background font-mono text-[13px] leading-6">
+      {!value && placeholder && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute left-14 right-4 top-2.5 z-10 select-none font-mono text-[12px] leading-6 text-muted-foreground/55 whitespace-pre-wrap"
+          style={{ fontFamily }}
+        >
+          {placeholder}
+        </div>
+      )}
       <MonacoEditor
         height="100%"
         width="100%"
-        theme={getMonacoTheme()}
+        theme={monacoTheme}
         value={value ?? ""}
-        language={LANGUAGE_MAP[language] || "plaintext"}
-        beforeMount={(monaco) => {
-          // Load language configurations for C/C++ if available
-          if (language === "cpp" || language === "c") {
-            monaco.languages.registerCompletionItemProvider("cpp", {
-              provideCompletionItems: () => ({ items: [] }),
-            });
-          }
-        }}
+        language={LANGUAGE_MAP[language.toLowerCase()] || "plaintext"}
+        beforeMount={registerEmbedIQThemes}
         onMount={handleEditorDidMount}
         onChange={handleEditorChange}
-        options={editorOptions}
+        options={{
+          ...MONACO_OPTIONS,
+          fontFamily,
+          readOnly,
+          domReadOnly: readOnly,
+        }}
       />
     </div>
   );

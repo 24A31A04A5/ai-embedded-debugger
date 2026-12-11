@@ -19,7 +19,11 @@ const config: SerialConnectionConfig = {
 afterEach(() => {
   Reflect.deleteProperty(navigator, "serial");
   // Reset singleton for clean tests
-  (WebSerialConnection as any).instance = null;
+  (
+    WebSerialConnection as unknown as {
+      instance: WebSerialConnection | null;
+    }
+  ).instance = null;
 });
 
 describe("WebSerialConnection", () => {
@@ -100,11 +104,19 @@ describe("WebSerialConnection", () => {
 describe("MockSerialConnectionImpl", () => {
   beforeEach(() => {
     // Reset singleton before each test
-    (MockSerialConnectionImpl as any).instance = null;
+    (
+      MockSerialConnectionImpl as unknown as {
+        instance: MockSerialConnectionImpl | null;
+      }
+    ).instance = null;
   });
 
   afterEach(() => {
-    (MockSerialConnectionImpl as any).instance = null;
+    (
+      MockSerialConnectionImpl as unknown as {
+        instance: MockSerialConnectionImpl | null;
+      }
+    ).instance = null;
   });
 
   it("creates singleton instance with config", () => {

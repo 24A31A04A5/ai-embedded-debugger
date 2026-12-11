@@ -75,3 +75,21 @@ def test_engine_delegates_connect_to_shared_engine() -> None:
         engine.connect()
         mock_get.assert_called_once()
         mock_engine.connect.assert_called_once()
+
+
+def test_system_status_reports_runtime_capabilities_without_secrets(
+    client: TestClient,
+) -> None:
+    """System status exposes configured provider, RAG backend, and compiler gate accurately."""
+    with patch("app.routers.health.probe_database", return_value=True):
+        response = client.get("/v1/system/status")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["api_status"] == "ok"
+    assert body["database_reachable"] is True
+    assert body["rag_backend"] == "PostgreSQL Hybrid (BM25 + pgvector)"
+    assert body["ai_provider"] in ("groq", "gemini")
+    assert isinstance(body["ai_model"], str) and body["ai_model"] != "Gemini 3.6 Flash"
+    assert "api_key" not in str(body).lower()
+    assert body["compiler_verify_mode"] in ("local_toolchain", "disabled_in_production")

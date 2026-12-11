@@ -6,8 +6,11 @@ import {
   Copy,
   FileDown,
   Heart,
+  Pause,
+  Play,
   PlayCircle,
   RotateCcw,
+  Send,
   StopCircle,
   Terminal,
   Database,
@@ -94,6 +97,9 @@ export function SerialMonitor({
   const [isListening, setIsListening] = useState(false);
   const [baudRate, setBaudRate] = useState(115200);
   const [outputRate, setOutputRate] = useState(10);
+  const [isPaused, setIsPaused] = useState(false);
+  const [txInput, setTxInput] = useState("");
+  const [lineEnding, setLineEnding] = useState<"LF" | "CR" | "CRLF" | "NONE">("LF");
   const [showCrashAnalysis, setShowCrashAnalysis] = useState(false);
   const [crashAnalysis, setCrashAnalysis] = useState<CrashAnalysis | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
@@ -104,6 +110,7 @@ export function SerialMonitor({
   const bufferRef = useRef<string>(value ?? "");
   const outputRef = useRef<HTMLDivElement>(null);
   const shouldAutoScrollRef = useRef(true);
+  const isPausedRef = useRef(false);
   const onChangeRef = useRef(onChange);
   const onDataSourceRef = useRef(onDataSource);
   const sourceRef = useRef<SerialLogSource>(initialMockMode ? "simulator" : "physical");
@@ -111,6 +118,7 @@ export function SerialMonitor({
   onChangeRef.current = onChange;
   onDataSourceRef.current = onDataSource;
   sourceRef.current = isMockMode ? "simulator" : "physical";
+  isPausedRef.current = isPaused;
   const lineCount = visibleLogs
     ? visibleLogs.split(/\r\n|\r|\n/).length - (/\r?\n$/.test(visibleLogs) ? 1 : 0)
     : 0;
@@ -129,6 +137,7 @@ export function SerialMonitor({
   }, [logs]);
 
   const appendData = useCallback((data: Uint8Array) => {
+    if (isPausedRef.current) return;
     const nextLogs = bufferRef.current + new TextDecoder().decode(data);
     bufferRef.current = nextLogs;
     setLogs(nextLogs);
@@ -360,6 +369,55 @@ export function SerialMonitor({
     }
   };
 
+  const handleTogglePause = () => {
+    const nextPaused = !isPaused;
+    setIsPaused(nextPaused);
+    if (serialRef.current && isMockMode) {
+      const mockConn = serialRef.current as MockSerialConnection;
+      if (nextPaused) {
+        mockConn.pause();
+      } else {
+        mockConn.resume();
+      }
+    }
+  };
+
+  const handleSendTx = async (event?: React.FormEvent) => {
+    event?.preventDefault();
+    if (!txInput) return;
+    if (isMockMode || !serialRef.current || !isListening) {
+      toastFn({
+        title: "No physical device connected",
+        description: "Connect a real Web Serial device to transmit data.",
+      });
+      return;
+    }
+
+    const suffix =
+      lineEnding === "LF"
+        ? "\n"
+        : lineEnding === "CR"
+          ? "\r"
+          : lineEnding === "CRLF"
+            ? "\r\n"
+            : "";
+
+    try {
+      await serialRef.current.write(`${txInput}${suffix}`);
+      const nextLogs = `${bufferRef.current}> ${txInput}\n`;
+      bufferRef.current = nextLogs;
+      setLogs(nextLogs);
+      onChangeRef.current?.(nextLogs);
+      setTxInput("");
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Failed to send data to device";
+      toastFn({
+        title: "Send Failed",
+        description: message,
+      });
+    }
+  };
+
   const handleAnalyzeCrash = () => {
     const analysis = parseESP32CrashLog(visibleLogs);
     if (analysis) {
@@ -376,44 +434,44 @@ export function SerialMonitor({
   return (
     <div className={`flex h-full min-h-0 flex-col ${className}`}>
       {/* Premium Connection Header */}
-      <div className="flex flex-wrap items-center justify-between gap-3 p-3 bg-muted/30 border-b border-border/30">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2 bg-muted/30 border-b border-border/50">
         {/* Device Info Section */}
         <div className="flex flex-col gap-1 min-w-0">
           <div className="flex items-center gap-2">
-            <Terminal className="h-4 w-4 text-[var(--accent-purple)] shrink-0" />
+            <Terminal className="h-4 w-4 text-foreground shrink-0" />
             <span className="text-xs font-semibold text-foreground font-mono tracking-wider">
               SERIAL MONITOR
             </span>
           </div>
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground/70">
+          <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-muted-foreground">
             <span className="min-w-0 break-words font-medium text-foreground">{portInfo}</span>
             <Badge
               variant="outline"
               data-testid="serial-connection-mode"
-              className="text-xs px-2 py-0 h-5 font-mono"
+              className="text-[11px] px-2 py-0 h-5 font-mono"
             >
               {isMockMode ? "Simulated" : "Web Serial"}
             </Badge>
-            <Badge variant="outline" className="text-xs px-2 py-0 h-5 font-mono">
-              {isListening ? "Active" : "Idle"}
+            <Badge variant="outline" className="text-[11px] px-2 py-0 h-5 font-mono">
+              {isListening ? (isPaused ? "Paused" : "Active") : "Idle"}
             </Badge>
           </div>
         </div>
 
         {/* Configuration Section */}
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex items-center gap-1.5">
-            <Database className="h-3 w-3 text-muted-foreground/60" />
-            <Label htmlFor="baud-rate" className="text-xs text-muted-foreground/70">Baud:</Label>
+            <Database className="h-3.5 w-3.5 text-muted-foreground" />
+            <Label htmlFor="baud-rate" className="text-xs text-muted-foreground">Baud:</Label>
             <Input
               id="baud-rate"
               type="number"
               value={baudRate}
               onChange={(e) => setBaudRate(Number(e.target.value))}
-              className="w-16 h-6 text-xs text-center"
+              className="w-24 h-7 px-2 font-mono text-xs text-left"
               disabled={isListening || (!isMockMode && !!connection)}
             />
-            <span className="text-xs text-muted-foreground/60">bps</span>
+            <span className="text-xs text-muted-foreground">bps</span>
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -423,7 +481,7 @@ export function SerialMonitor({
               aria-label="Serial source mode"
               value={isMockMode ? "simulator" : "physical"}
               onChange={(event) => handleSourceModeChange(event.target.value)}
-              className="h-7 rounded-md border border-input bg-background px-2 text-xs text-foreground"
+              className="h-7 rounded-md border border-input bg-background px-2.5 text-xs text-foreground"
             >
               <option value="simulator">Simulator</option>
               <option value="physical">Physical Web Serial</option>
@@ -432,16 +490,16 @@ export function SerialMonitor({
 
           {isMockMode && (
             <div className="flex items-center gap-1.5">
-              <Activity className="h-3 w-3 text-muted-foreground/60" />
-              <Label htmlFor="output-rate" className="text-xs text-muted-foreground/70">Rate:</Label>
+              <Activity className="h-3.5 w-3.5 text-muted-foreground" />
+              <Label htmlFor="output-rate" className="text-xs text-muted-foreground">Rate:</Label>
               <Input
                 id="output-rate"
                 type="number"
                 value={outputRate}
                 onChange={(e) => setOutputRate(Number(e.target.value))}
-                className="w-12 h-6 text-xs text-center"
+                className="w-16 h-7 px-2 font-mono text-xs text-left"
               />
-              <span className="text-xs text-muted-foreground/60">msg/s</span>
+              <span className="text-xs text-muted-foreground">msg/s</span>
             </div>
           )}
         </div>
@@ -515,7 +573,34 @@ export function SerialMonitor({
       </div>
 
       {/* Premium Action Toolbar */}
-      <div className="flex flex-wrap items-center gap-1.5 p-2 bg-muted/20 border-b border-border/30">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-1.5 bg-muted/20 border-b border-border/40">
+        <Tooltip>
+          <TooltipTrigger asChild>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={handleTogglePause}
+              className="h-7 px-2.5 text-xs font-mono hover:bg-accent/50"
+              disabled={!isListening && !isPaused}
+            >
+              {isPaused ? (
+                <>
+                  <Play className="h-3 w-3 mr-1" />
+                  Resume
+                </>
+              ) : (
+                <>
+                  <Pause className="h-3 w-3 mr-1" />
+                  Pause
+                </>
+              )}
+            </Button>
+          </TooltipTrigger>
+          <TooltipContent side="bottom">
+            {isPaused ? "Resume RX stream output" : "Pause RX stream output"}
+          </TooltipContent>
+        </Tooltip>
+
         <Tooltip>
           <TooltipTrigger asChild>
             <Button
@@ -614,6 +699,22 @@ export function SerialMonitor({
         </span>
       </div>
 
+      {/* RX Stream Origin Banner */}
+      <div className="flex items-center justify-between gap-2 border-b border-border/40 bg-muted/15 px-3 py-1 text-[11px] font-mono text-muted-foreground">
+        <span>
+          {isMockMode
+            ? "RX Stream: Simulated ESP32 output (no physical hardware connected)"
+            : isListening
+              ? `RX Stream: Physical hardware via Web Serial (${portInfo})`
+              : "RX Stream: Physical Web Serial disconnected — click Connect Device"}
+        </span>
+        {isPaused && (
+          <Badge variant="outline" className="h-4 px-1.5 font-mono text-[10px]">
+            RX Paused
+          </Badge>
+        )}
+      </div>
+
       {/* Main Output Area */}
       <div
         ref={outputRef}
@@ -631,6 +732,51 @@ export function SerialMonitor({
           {visibleLogs}
         </pre>
       </div>
+
+      {/* TX Send Bar */}
+      <form
+        onSubmit={handleSendTx}
+        className="flex shrink-0 items-center gap-2 border-t border-border/50 bg-muted/20 px-3 py-1.5"
+      >
+        <span className="font-mono text-[11px] font-medium text-muted-foreground">TX:</span>
+        <Input
+          type="text"
+          value={txInput}
+          onChange={(e) => setTxInput(e.target.value)}
+          placeholder={
+            isMockMode
+              ? "Switch Source to Physical Web Serial and connect a device to transmit (TX)..."
+              : isListening
+                ? "Type command to send to physical device..."
+                : "Connect a physical Web Serial device to transmit..."
+          }
+          aria-label="Serial TX input"
+          disabled={isMockMode || !isListening}
+          className="h-7 flex-1 bg-background font-mono text-xs"
+        />
+        <select
+          value={lineEnding}
+          onChange={(e) => setLineEnding(e.target.value as "LF" | "CR" | "CRLF" | "NONE")}
+          aria-label="TX line ending"
+          disabled={isMockMode || !isListening}
+          className="h-7 rounded-md border border-input bg-background px-2 font-mono text-xs text-foreground disabled:opacity-50"
+        >
+          <option value="LF">LF</option>
+          <option value="CR">CR</option>
+          <option value="CRLF">CRLF</option>
+          <option value="NONE">None</option>
+        </select>
+        <Button
+          type="submit"
+          size="sm"
+          variant="outline"
+          disabled={isMockMode || !isListening || !txInput}
+          className="h-7 gap-1.5 px-2.5 text-xs"
+        >
+          <Send className="h-3 w-3" />
+          <span>Send</span>
+        </Button>
+      </form>
 
       {/* Crash Analysis Modal */}
       {showCrashAnalysis && crashAnalysis && (
