@@ -19,6 +19,7 @@ from app.core.correlation import RequestCorrelationMiddleware
 from app.core.error_monitoring import get_error_tracker
 from app.core.logging import get_request_id, setup_logging
 from app.core.security import sanitize_secrets
+from app.services.storage import StorageConfigurationError
 from app.routers import (
     analytics,
     debug,
@@ -130,6 +131,26 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "HEAD"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(StorageConfigurationError)
+async def storage_configuration_exception_handler(
+    request: Request, exc: StorageConfigurationError
+) -> Response:
+    """Fail closed with 503 when S3/object storage configuration is incomplete."""
+    _ = exc
+    req_id = getattr(request.state, "request_id", None) or get_request_id()
+    current_settings = get_settings()
+    header_name = getattr(current_settings, "request_id_header_name", "X-Request-ID")
+    headers = {header_name: req_id} if req_id else {}
+    return JSONResponse(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        content={
+            "detail": "Object storage backend is not configured cleanly.",
+            "request_id": req_id,
+        },
+        headers=headers,
+    )
 
 
 @app.exception_handler(Exception)

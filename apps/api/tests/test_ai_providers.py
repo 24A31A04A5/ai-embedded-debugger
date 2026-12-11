@@ -415,3 +415,34 @@ def test_stream_fallback_failure_emits_no_partial_response() -> None:
         asyncio.run(collect())
 
     assert emitted == []
+
+
+def test_missing_primary_key_uses_configured_fallback_provider() -> None:
+    settings = _settings(groq_api_key="", gemini_api_key="gemini-valid")
+    expected = _diagnosis()
+    with patch("app.ai.gemini.analyze_debugging_context", return_value=expected) as gem:
+        result = providers.analyze_debugging_context(_context(), settings)
+    assert result == expected
+    gem.assert_called_once()
+
+
+def test_missing_all_provider_keys_raises_configuration_error() -> None:
+    settings = _settings(groq_api_key="   ", gemini_api_key="")
+    with pytest.raises(AIProviderError) as exc_info:
+        providers.analyze_debugging_context(_context(), settings)
+    assert exc_info.value.category == "configuration"
+    detail = providers.classify_provider_exception("groq", exc_info.value)
+    assert detail.retryable is False
+
+
+def test_transient_primary_failure_does_not_claim_unconfigured_fallback() -> None:
+    settings = _settings(groq_api_key="groq-test-key", gemini_api_key="")
+    with patch(
+        "app.ai.providers._analyze_with_provider",
+        side_effect=_http_error(503),
+    ) as analyze:
+        with pytest.raises(AIProviderError) as exc_info:
+            providers.analyze_debugging_context(_context(), settings)
+    assert exc_info.value.provider == "groq"
+    assert exc_info.value.category == "upstream_unavailable"
+    analyze.assert_called_once()

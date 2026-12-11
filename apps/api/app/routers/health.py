@@ -90,6 +90,8 @@ class SystemStatusResponse(BaseModel):
     ai_provider: str
     ai_model: str
     ai_configured: bool
+    ai_fallback_provider: str | None = None
+    ai_fallback_configured: bool = False
     rag_backend: str
     storage_backend: str
     compiler_verify_enabled: bool
@@ -106,6 +108,16 @@ def get_system_status() -> SystemStatusResponse:
     has_primary_key = bool(
         settings.groq_api_key.strip() if provider == "groq" else settings.gemini_api_key.strip()
     )
+    fallback = settings.ai_fallback_provider
+    has_fallback_key = bool(
+        fallback
+        and fallback != provider
+        and (
+            settings.groq_api_key.strip()
+            if fallback == "groq"
+            else settings.gemini_api_key.strip()
+        )
+    )
     ai_configured = has_primary_key or settings.enable_mock_ai_responses
     verify_enabled, _ = is_verify_enabled_for_environment()
 
@@ -115,6 +127,8 @@ def get_system_status() -> SystemStatusResponse:
         ai_provider=provider,
         ai_model=model,
         ai_configured=ai_configured,
+        ai_fallback_provider=fallback,
+        ai_fallback_configured=has_fallback_key,
         rag_backend="PostgreSQL Hybrid (BM25 + pgvector)",
         storage_backend=settings.storage_backend,
         compiler_verify_enabled=verify_enabled,

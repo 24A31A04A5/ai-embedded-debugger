@@ -23,9 +23,13 @@ def _provider_model(settings: Settings, provider: str) -> str:
     return settings.groq_model if provider == "groq" else settings.gemini_model
 
 
-def _require_provider_key(settings: Settings, provider: str) -> None:
+def _has_provider_key(settings: Settings, provider: str) -> bool:
     api_key = settings.groq_api_key if provider == "groq" else settings.gemini_api_key
-    if not api_key:
+    return bool(api_key and api_key.strip())
+
+
+def _require_provider_key(settings: Settings, provider: str) -> None:
+    if not _has_provider_key(settings, provider):
         raise AIProviderError(provider, "configuration")
 
 
@@ -131,6 +135,26 @@ def _analyze_with_retries(
     raise RuntimeError("AI provider retry loop ended unexpectedly")
 
 
+def _can_fallback(
+    settings: Settings,
+    primary: str,
+    primary_error: AIProviderError,
+) -> str | None:
+    fallback = settings.ai_fallback_provider
+    if not fallback or fallback == primary:
+        return None
+    if not (primary_error.retryable or primary_error.category == "configuration"):
+        return None
+    if not _has_provider_key(settings, fallback):
+        logger.warning(
+            "Cannot fall back from AI provider %s to %s: fallback provider lacks credentials.",
+            primary,
+            fallback,
+        )
+        return None
+    return fallback
+
+
 def analyze_debugging_context(
     context: AssembledDebugContext,
     settings: Settings | None = None,
@@ -140,11 +164,11 @@ def analyze_debugging_context(
     try:
         diagnosis = _analyze_with_retries(primary, context, settings)
     except AIProviderError as primary_error:
-        fallback = settings.ai_fallback_provider
-        if not primary_error.retryable or not fallback or fallback == primary:
+        fallback = _can_fallback(settings, primary, primary_error)
+        if not fallback:
             raise
         logger.warning(
-            "Falling back from AI provider %s to %s after transient failure category=%s",
+            "Falling back from AI provider %s to %s after failure category=%s",
             primary,
             fallback,
             primary_error.category,
@@ -221,11 +245,11 @@ async def analyze_debugging_context_stream(
     try:
         raw_response = await _stream_with_retries(primary, context, settings)
     except AIProviderError as primary_error:
-        fallback = settings.ai_fallback_provider
-        if not primary_error.retryable or not fallback or fallback == primary:
+        fallback = _can_fallback(settings, primary, primary_error)
+        if not fallback:
             raise
         logger.warning(
-            "Falling back from AI stream provider %s to %s after transient failure category=%s",
+            "Falling back from AI stream provider %s to %s after failure category=%s",
             primary,
             fallback,
             primary_error.category,
