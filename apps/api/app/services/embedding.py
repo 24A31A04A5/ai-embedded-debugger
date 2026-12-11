@@ -11,7 +11,7 @@ import logging
 from abc import ABC, abstractmethod
 
 try:
-    from google import genai  # type: ignore[import-untyped]
+    from google import genai
 except ImportError:  # pragma: no cover
     genai = None  # type: ignore[assignment]
 
@@ -73,7 +73,10 @@ class GeminiEmbeddingService(BaseEmbeddingService):
                 model=self._model,
                 contents=text,
             )
-            values = response.embeddings[0].values
+            embeddings = response.embeddings or []
+            values = embeddings[0].values if embeddings else None
+            if values is None:
+                raise EmbeddingError("Embedding response contained no values")
             if len(values) != self._dim:
                 raise EmbeddingError(f"Unexpected dimension {len(values)}, expected {self._dim}")
             return list(values)
@@ -97,8 +100,8 @@ class GeminiEmbeddingService(BaseEmbeddingService):
                 contents=texts,
             )
             results: list[list[float]] = []
-            for emb in response.embeddings:
-                values = list(emb.values)
+            for emb in response.embeddings or []:
+                values = list(emb.values or [])
                 if len(values) != self._dim:
                     raise EmbeddingError(
                         f"Unexpected dimension {len(values)}, expected {self._dim}"

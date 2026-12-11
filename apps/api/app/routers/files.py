@@ -24,7 +24,6 @@ from app.schemas.file import (
 )
 from app.services.storage import BaseStorageService, get_storage_service
 
-
 router = APIRouter(prefix="/projects", tags=["files"])
 
 CODE_EXTENSIONS = {".c", ".cpp", ".h", ".hpp", ".cc", ".cxx", ".ino", ".py"}
@@ -82,7 +81,10 @@ async def upload_project_file(
     if current_count >= settings.max_files_per_project:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Project has reached the maximum allowed limit of {settings.max_files_per_project} files.",
+            detail=(
+                "Project has reached the maximum allowed limit of "
+                f"{settings.max_files_per_project} files."
+            ),
         )
 
     original_filename = file.filename or "uploaded_file"

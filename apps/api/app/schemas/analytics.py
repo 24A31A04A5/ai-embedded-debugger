@@ -8,7 +8,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 
-class AnalyticsEventType(str, Enum):
+class AnalyticsEventType(str, Enum):  # noqa: UP042 - StrEnum would change str() output
     """Standardized event types for product and adoption metrics."""
 
     DEBUG_REQUEST_STARTED = "debug_request_started"

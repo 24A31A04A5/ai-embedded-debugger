@@ -57,8 +57,8 @@ class TestStreamingEndpoint:
         app.dependency_overrides[get_db] = lambda: mock_db
 
         # Mock rate limiter and settings to avoid rate limit errors
-        app.dependency_overrides["app.routers.debug.check_ai_rate_limit"] = lambda: None
-        app.dependency_overrides["app.routers.debug.get_settings"] = MagicMock(
+        app.dependency_overrides["app.routers.debug.check_ai_rate_limit"] = lambda: None  # type: ignore[index]
+        app.dependency_overrides["app.routers.debug.get_settings"] = MagicMock(  # type: ignore[index]
             rate_limit_enabled=False,
             stream_timeout_seconds=30,
             stream_heartbeat_seconds=15,
@@ -118,8 +118,8 @@ class TestStreamingEndpoint:
         app.dependency_overrides[get_db] = lambda: mock_db
 
         # Mock rate limiter and settings to avoid rate limit errors
-        app.dependency_overrides["app.routers.debug.check_ai_rate_limit"] = lambda: None
-        app.dependency_overrides["app.routers.debug.get_settings"] = MagicMock(
+        app.dependency_overrides["app.routers.debug.check_ai_rate_limit"] = lambda: None  # type: ignore[index]
+        app.dependency_overrides["app.routers.debug.get_settings"] = MagicMock(  # type: ignore[index]
             rate_limit_enabled=False,
             stream_timeout_seconds=30,
             stream_heartbeat_seconds=15,
@@ -184,8 +184,8 @@ class TestStreamingEndpoint:
         app.dependency_overrides[get_db] = lambda: mock_db
 
         # Mock rate limiter and settings to avoid rate limit errors
-        app.dependency_overrides["app.routers.debug.check_ai_rate_limit"] = lambda: None
-        app.dependency_overrides["app.routers.debug.get_settings"] = MagicMock(
+        app.dependency_overrides["app.routers.debug.check_ai_rate_limit"] = lambda: None  # type: ignore[index]
+        app.dependency_overrides["app.routers.debug.get_settings"] = MagicMock(  # type: ignore[index]
             rate_limit_enabled=False,
             stream_timeout_seconds=30,
             stream_heartbeat_seconds=15,
@@ -369,8 +369,8 @@ class TestStreamingErrorHandling:
         app.dependency_overrides[get_db] = lambda: mock_db
 
         # Mock rate limiter and settings to avoid rate limit errors
-        app.dependency_overrides["app.routers.debug.check_ai_rate_limit"] = lambda: None
-        app.dependency_overrides["app.routers.debug.get_settings"] = MagicMock(
+        app.dependency_overrides["app.routers.debug.check_ai_rate_limit"] = lambda: None  # type: ignore[index]
+        app.dependency_overrides["app.routers.debug.get_settings"] = MagicMock(  # type: ignore[index]
             rate_limit_enabled=False,
             stream_timeout_seconds=30,
             stream_heartbeat_seconds=15,
@@ -427,8 +427,8 @@ class TestStreamingErrorHandling:
         app.dependency_overrides[get_db] = lambda: mock_db
 
         # Mock rate limiter and settings to avoid rate limit errors
-        app.dependency_overrides["app.routers.debug.check_ai_rate_limit"] = lambda: None
-        app.dependency_overrides["app.routers.debug.get_settings"] = MagicMock(
+        app.dependency_overrides["app.routers.debug.check_ai_rate_limit"] = lambda: None  # type: ignore[index]
+        app.dependency_overrides["app.routers.debug.get_settings"] = MagicMock(  # type: ignore[index]
             rate_limit_enabled=False,
             stream_timeout_seconds=30,
             stream_heartbeat_seconds=15,
@@ -447,7 +447,7 @@ class TestStreamingErrorHandling:
         # Mock services to prevent context assembly errors
         mock_context_service = MagicMock()
         mock_context_service.assemble_context.return_value = MagicMock()
-        app.dependency_overrides["app.routers.debug.ContextAssemblyService"] = lambda: (
+        app.dependency_overrides["app.routers.debug.ContextAssemblyService"] = lambda: (  # type: ignore[index]
             mock_context_service
         )
 
@@ -482,8 +482,8 @@ class TestStreamingAnalytics:
         app.dependency_overrides[get_db] = lambda: mock_db
 
         # Mock rate limiter and settings to avoid rate limit errors
-        app.dependency_overrides["app.routers.debug.check_ai_rate_limit"] = lambda: None
-        app.dependency_overrides["app.routers.debug.get_settings"] = MagicMock(
+        app.dependency_overrides["app.routers.debug.check_ai_rate_limit"] = lambda: None  # type: ignore[index]
+        app.dependency_overrides["app.routers.debug.get_settings"] = MagicMock(  # type: ignore[index]
             rate_limit_enabled=False,
             stream_timeout_seconds=30,
             stream_heartbeat_seconds=15,

@@ -148,7 +148,10 @@ class DocumentChunkingService:
         full_text: str,
         page_map: list[tuple[int, int]] | None,
     ) -> list[RawChunk]:
-        """Greedily merge paragraph segments into chunks respecting size limits and tracking sections."""
+        """Greedily merge paragraph segments into chunks.
+
+        Respects size limits and tracks sections.
+        """
         chunks: list[RawChunk] = []
         current_parts: list[str] = []
         current_len = 0

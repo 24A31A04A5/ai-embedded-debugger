@@ -4,16 +4,15 @@ from __future__ import annotations
 
 import logging
 import uuid
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 from fastapi import APIRouter
 from fastapi.testclient import TestClient
 
-from app.core.config import get_settings
 from app.core.correlation import is_safe_request_id
-from app.core.error_monitoring import LocalErrorTracker, get_error_tracker
-from app.core.logging import StructuredLogFormatter, get_request_id, request_id_ctx
+from app.core.error_monitoring import LocalErrorTracker
+from app.core.logging import StructuredLogFormatter, request_id_ctx
 from app.main import app
 
 # Add a test router for triggering intentional unhandled exceptions
@@ -24,7 +23,8 @@ _test_router = APIRouter(prefix="/test-monitoring", tags=["test-monitoring"])
 def trigger_unhandled_crash():
     """Simulate an unexpected internal crash."""
     raise RuntimeError(
-        "Unexpected internal crash with db_pass=supersecretpassword and path=/var/internal/db.sqlite"
+        "Unexpected internal crash with db_pass=supersecretpassword and "
+        "path=/var/internal/db.sqlite"
     )
 
 
@@ -206,7 +206,10 @@ class TestStructuredLoggingAndErrorTracking:
                 level=logging.INFO,
                 pathname="test.py",
                 lineno=10,
-                msg="Failed with key AIzaSyA1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6Q and bearer Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.secret12345",
+                msg=(
+                    "Failed with key AIzaSyA1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6Q and bearer Bearer "
+                    "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.secret12345"
+                ),
                 args=(),
                 exc_info=None,
             )

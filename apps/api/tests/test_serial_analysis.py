@@ -30,18 +30,15 @@ from app.models.project import Project
 from app.models.user import User
 from app.schemas.context import (
     AssembledDebugContext,
-    DocumentContext,
     ProjectContext,
 )
 from app.schemas.debug import (
     CodeIssue,
-    CompilerMessage,
     DebugResponse,
     DocumentCitation,
     LikelyCause,
     SerialLogEvent,
 )
-
 
 # ─────────────────────────────────────────────
 # Shared test fixtures
@@ -86,7 +83,9 @@ def _fake_gemini_client(response_obj: DebugResponse) -> MagicMock:
 # ─────────────────────────────────────────────
 
 NORMAL_LOG_RESPONSE = DebugResponse(
-    problem_observed="System booted successfully; WiFi connection timed out during DHCP negotiation.",
+    problem_observed=(
+        "System booted successfully; WiFi connection timed out during DHCP negotiation."
+    ),
     evidence_used=[
         "[00:00:01.200] I (320) wifi: Connected to AP 'Office_IoT'",
         "[00:00:06.500] E (5620) wifi: DHCP client timeout, failed to obtain IP",
@@ -120,7 +119,10 @@ NORMAL_LOG_RESPONSE = DebugResponse(
 )
 
 CRASH_FAULT_RESPONSE = DebugResponse(
-    problem_observed="Fatal crash: ESP32 Guru Meditation Error (LoadProhibited) caused by NULL pointer dereference in process_packet() at PC 0x400d1234.",
+    problem_observed=(
+        "Fatal crash: ESP32 Guru Meditation Error (LoadProhibited) caused by NULL "
+        "pointer dereference in process_packet() at PC 0x400d1234."
+    ),
     evidence_used=[
         "Guru Meditation Error: Core 0 panic'ed (LoadProhibited). Exception was unhandled.",
         "Core 0 register dump:",
@@ -130,16 +132,23 @@ CRASH_FAULT_RESPONSE = DebugResponse(
     ],
     likely_causes=[
         LikelyCause(
-            cause="A2 register is 0x00000000; process_packet attempted to load from address 0x0 (NULL dereference)",
+            cause=(
+                "A2 register is 0x00000000; process_packet attempted to load from address 0x0 "
+                "(NULL dereference)"
+            ),
             plausibility="high",
         )
     ],
     recommended_steps=[
-        "Inspect process_packet() to ensure packet pointer passed in A2 is validated before dereferencing.",
+        "Inspect process_packet() to ensure packet pointer passed in A2 is validated before "
+        "dereferencing.",
         "Add an assert or check: if (packet == NULL) return ESP_ERR_INVALID_ARG;",
     ],
     proposed_fix="Validate incoming packet buffer pointer before accessing structure fields.",
-    corrected_code='if (packet == NULL) {\n    ESP_LOGE(TAG, "packet is NULL");\n    return ESP_ERR_INVALID_ARG;\n}',
+    corrected_code=(
+        'if (packet == NULL) {\n    ESP_LOGE(TAG, "packet is NULL");\n    return '
+        "ESP_ERR_INVALID_ARG;\n}"
+    ),
     risks_limitations=None,
     follow_up_required=None,
     code_issues=[
@@ -160,15 +169,22 @@ CRASH_FAULT_RESPONSE = DebugResponse(
             is_repeated=False,
             timestamp=None,
             message="Guru Meditation Error: Core 0 panic'ed (LoadProhibited)",
-            evidence="Guru Meditation Error: Core 0 panic'ed (LoadProhibited). Exception was unhandled.\nPC : 0x400d1234  A2 : 0x00000000",
+            evidence=(
+                "Guru Meditation Error: Core 0 panic'ed (LoadProhibited). Exception was "
+                "unhandled.\nPC : 0x400d1234  A2 : 0x00000000"
+            ),
             likely_cause="Load from invalid/NULL memory address (A2=0x00000000).",
-            suggested_action="Use addr2line -e build/app.elf 0x400d1234 to locate the exact source line.",
+            suggested_action=(
+                "Use addr2line -e build/app.elf 0x400d1234 to locate the exact source line."
+            ),
         )
     ],
 )
 
 REPEATED_ERROR_RESPONSE = DebugResponse(
-    problem_observed="I2C sensor communication failure repeating continuously (4 times) due to I2C ACK timeout.",
+    problem_observed=(
+        "I2C sensor communication failure repeating continuously (4 times) due to I2C ACK timeout."
+    ),
     evidence_used=[
         "[10.102s] E (10102) bme280: i2c_master_write returned ESP_ERR_TIMEOUT",
         "[11.102s] E (11102) bme280: i2c_master_write returned ESP_ERR_TIMEOUT",
@@ -177,7 +193,10 @@ REPEATED_ERROR_RESPONSE = DebugResponse(
     ],
     likely_causes=[
         LikelyCause(
-            cause="BME280 sensor not connected, incorrect I2C address (0x76 vs 0x77), or missing pull-up resistors on SDA/SCL",
+            cause=(
+                "BME280 sensor not connected, incorrect I2C address (0x76 vs 0x77), or missing "
+                "pull-up resistors on SDA/SCL"
+            ),
             plausibility="high",
         )
     ],
@@ -185,7 +204,9 @@ REPEATED_ERROR_RESPONSE = DebugResponse(
         "Run an I2C bus scanner to verify the target device responds at the expected address.",
         "Check 3.3V power, GND, and 4.7kΩ pull-up resistors on SDA/SCL.",
     ],
-    proposed_fix="Verify hardware wiring and verify SDO pin state for correct I2C address selection.",
+    proposed_fix=(
+        "Verify hardware wiring and verify SDO pin state for correct I2C address selection."
+    ),
     corrected_code=None,
     risks_limitations=None,
     follow_up_required=None,
@@ -197,7 +218,10 @@ REPEATED_ERROR_RESPONSE = DebugResponse(
             repeat_count=4,
             timestamp="10.102s - 13.102s",
             message="i2c_master_write returned ESP_ERR_TIMEOUT",
-            evidence="[10.102s] E (10102) bme280: i2c_master_write returned ESP_ERR_TIMEOUT (repeated 4x)",
+            evidence=(
+                "[10.102s] E (10102) bme280: i2c_master_write returned ESP_ERR_TIMEOUT "
+                "(repeated 4x)"
+            ),
             likely_cause="Sensor unresponsive on I2C bus; missing pull-up or incorrect address.",
             suggested_action="Check I2C bus with logic analyzer and verify sensor address.",
         )
@@ -205,9 +229,12 @@ REPEATED_ERROR_RESPONSE = DebugResponse(
 )
 
 WARNING_LOG_RESPONSE = DebugResponse(
-    problem_observed="System running in degraded mode: high heap fragmentation warning logged by memory manager.",
+    problem_observed=(
+        "System running in degraded mode: high heap fragmentation warning logged by memory manager."
+    ),
     evidence_used=[
-        "[00:05:22] W (322000) heap_caps: Free 8-bit memory is low (1240 bytes left, lowest: 512 bytes)",
+        "[00:05:22] W (322000) heap_caps: Free 8-bit memory is low (1240 bytes left, lowest: 512 "
+        "bytes)",
     ],
     likely_causes=[
         LikelyCause(
@@ -230,7 +257,10 @@ WARNING_LOG_RESPONSE = DebugResponse(
             is_repeated=False,
             timestamp="00:05:22",
             message="Free 8-bit memory is low (1240 bytes left)",
-            evidence="[00:05:22] W (322000) heap_caps: Free 8-bit memory is low (1240 bytes left, lowest: 512 bytes)",
+            evidence=(
+                "[00:05:22] W (322000) heap_caps: Free 8-bit memory is low (1240 bytes "
+                "left, lowest: 512 bytes)"
+            ),
             likely_cause="Heap fragmentation from repeated dynamic buffer allocations.",
             suggested_action="Refactor dynamic allocation to static memory pools.",
         )
@@ -238,14 +268,21 @@ WARNING_LOG_RESPONSE = DebugResponse(
 )
 
 GROUNDED_LOG_RESPONSE = DebugResponse(
-    problem_observed="I2C sensor read failed with NACK; datasheet states sensor address is 0x68 (when AD0=GND) or 0x69 (when AD0=VCC).",
+    problem_observed=(
+        "I2C sensor read failed with NACK; datasheet states sensor address is 0x68 "
+        "(when AD0=GND) or 0x69 (when AD0=VCC)."
+    ),
     evidence_used=[
         "[00:01:05.120] E (65120) mpu6050: I2C transmission failed with NACK at addr 0x68",
-        "MPU-6050 Datasheet (p.15): The I2C address is 0x68 if the AD0 pin is connected to GND, or 0x69 if connected to VCC.",
+        "MPU-6050 Datasheet (p.15): The I2C address is 0x68 if the AD0 pin is connected to GND, "
+        "or 0x69 if connected to VCC.",
     ],
     likely_causes=[
         LikelyCause(
-            cause="AD0 pin on sensor breakout is pulled HIGH to VCC, making the device address 0x69 instead of 0x68",
+            cause=(
+                "AD0 pin on sensor breakout is pulled HIGH to VCC, making the device address "
+                "0x69 instead of 0x68"
+            ),
             plausibility="high",
         )
     ],
@@ -262,7 +299,11 @@ GROUNDED_LOG_RESPONSE = DebugResponse(
             document_id=str(uuid.uuid4()),
             document_name="mpu6050_datasheet.pdf",
             page_number=15,
-            relevant_snippet="The slave address of the MPU-6050 is b110100X which is 7 bits long. The LSB bit of the 7-bit address is determined by the logic level on pin AD0.",
+            relevant_snippet=(
+                "The slave address of the MPU-6050 is b110100X which is 7 bits "
+                "long. The LSB bit of the 7-bit address is determined by the logic "
+                "level on pin AD0."
+            ),
             relevance_explanation="Explains why 0x68 fails if AD0 is tied HIGH.",
         )
     ],
@@ -274,8 +315,12 @@ GROUNDED_LOG_RESPONSE = DebugResponse(
             is_repeated=False,
             timestamp="00:01:05.120",
             message="I2C transmission failed with NACK at addr 0x68",
-            evidence="[00:01:05.120] E (65120) mpu6050: I2C transmission failed with NACK at addr 0x68",
-            likely_cause="Device did not acknowledge address 0x68 (AD0 pin may be pulled HIGH to VCC).",
+            evidence=(
+                "[00:01:05.120] E (65120) mpu6050: I2C transmission failed with NACK at addr 0x68"
+            ),
+            likely_cause=(
+                "Device did not acknowledge address 0x68 (AD0 pin may be pulled HIGH to VCC)."
+            ),
             suggested_action="Try I2C address 0x69 or check AD0 pin wiring.",
         )
     ],
@@ -291,7 +336,10 @@ class TestNormalSerialLogAnalysis:
     def test_serial_logs_parsed_into_serial_log_events(self) -> None:
         ctx = AssembledDebugContext(
             project=ProjectContext(project_id=uuid.uuid4(), project_name="WiFi Logger"),
-            serial_logs="[00:00:01.200] I (320) wifi: Connected to AP\n[00:00:06.500] E (5620) wifi: DHCP client timeout, failed to obtain IP",
+            serial_logs=(
+                "[00:00:01.200] I (320) wifi: Connected to AP\n[00:00:06.500] E (5620) "
+                "wifi: DHCP client timeout, failed to obtain IP"
+            ),
         )
         mock_client = _fake_gemini_client(NORMAL_LOG_RESPONSE)
         with patch("app.ai.gemini.genai.Client", return_value=mock_client):
@@ -347,7 +395,8 @@ class TestCrashFaultDetection:
         ctx = AssembledDebugContext(
             project=ProjectContext(project_id=uuid.uuid4(), project_name="ESP32 Panic"),
             serial_logs=(
-                "Guru Meditation Error: Core 0 panic'ed (LoadProhibited). Exception was unhandled.\n"
+                "Guru Meditation Error: Core 0 panic'ed (LoadProhibited). Exception was "
+                "unhandled.\n"
                 "Core 0 register dump:\n"
                 "PC : 0x400d1234 PS : 0x00060030 A0 : 0x800d1567 A1 : 0x3ffb12a0\n"
                 "A2 : 0x00000000 A3 : 0x3ffb4000\n"
@@ -363,6 +412,7 @@ class TestCrashFaultDetection:
         assert panic_ev.event_type == "panic"
         assert panic_ev.severity == "critical"
         assert "LoadProhibited" in panic_ev.message
+        assert panic_ev.likely_cause is not None
         assert "A2=0x00000000" in panic_ev.likely_cause or "NULL" in panic_ev.likely_cause
 
 
@@ -402,7 +452,10 @@ class TestWarningClassification:
     def test_heap_memory_warning_classified_medium_severity(self) -> None:
         ctx = AssembledDebugContext(
             project=ProjectContext(project_id=uuid.uuid4(), project_name="Heap Watcher"),
-            serial_logs="[00:05:22] W (322000) heap_caps: Free 8-bit memory is low (1240 bytes left, lowest: 512 bytes)",
+            serial_logs=(
+                "[00:05:22] W (322000) heap_caps: Free 8-bit memory is low (1240 bytes "
+                "left, lowest: 512 bytes)"
+            ),
         )
         mock_client = _fake_gemini_client(WARNING_LOG_RESPONSE)
         with patch("app.ai.gemini.genai.Client", return_value=mock_client):
@@ -427,7 +480,9 @@ class TestTimeoutCommunicationFailure:
             severity="high",
             message="UART framing error on USART2",
             evidence="[0.450] USART2: Framing error detected (FE flag set)",
-            likely_cause="Baud rate mismatch (115200 configured vs 9600 transmitted) or noisy RX line.",
+            likely_cause=(
+                "Baud rate mismatch (115200 configured vs 9600 transmitted) or noisy RX line."
+            ),
             suggested_action="Verify baud rate, parity, and stop bit configuration on both ends.",
         )
         assert ev.event_type == "communication_error"
@@ -536,7 +591,9 @@ class TestExistingDebugBehavior:
                 response = client.post(
                     f"/v1/projects/{mock_project.id}/debug",
                     json={
-                        "serial_logs": "[00:00:06.500] E (5620) wifi: DHCP client timeout, failed to obtain IP",
+                        "serial_logs": (
+                            "[00:00:06.500] E (5620) wifi: DHCP client timeout, failed to obtain IP"
+                        ),
                     },
                 )
                 assert response.status_code == 200

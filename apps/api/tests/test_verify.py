@@ -13,8 +13,8 @@ from app.main import app
 from app.models.project import Project
 from app.models.user import User
 from app.services.compiler import (
-    BOARD_TARGETS,
     _VERIFY_SEMAPHORE,
+    BOARD_TARGETS,
     _sanitized_subprocess_env,
     find_arduino_cli,
     find_board_gcc,
@@ -174,12 +174,7 @@ def test_real_arduino_cli_compile_success_and_diagnostic_error(
             json={
                 "board_type": "arduino-uno",
                 "filename": "broken.ino",
-                "content": (
-                    "void setup() {\n"
-                    "  missing_symbol = 42;\n"
-                    "}\n"
-                    "void loop() {}\n"
-                ),
+                "content": ("void setup() {\n  missing_symbol = 42;\n}\nvoid loop() {}\n"),
             },
         )
         assert bad_res.status_code == 200
@@ -209,13 +204,7 @@ def test_real_gcc_syntax_check_for_standalone_c_file(
             json={
                 "board_type": "arduino-uno",
                 "filename": "testing program.c",
-                "content": (
-                    "#include <stdio.h>\n"
-                    "int main(void) {\n"
-                    "  int a = 1\n"
-                    "  return a;\n"
-                    "}\n"
-                ),
+                "content": ("#include <stdio.h>\nint main(void) {\n  int a = 1\n  return a;\n}\n"),
             },
         )
         assert res.status_code == 200
@@ -241,9 +230,7 @@ def test_verify_requires_authentication() -> None:
     assert ver_res.status_code in (401, 403)
 
 
-def test_verify_disabled_fail_closed_in_production(
-    mock_user: User, mock_project: Project
-) -> None:
+def test_verify_disabled_fail_closed_in_production(mock_user: User, mock_project: Project) -> None:
     _override_auth_and_db(mock_user, mock_project)
     client = TestClient(app)
     fake_settings = MagicMock(app_env="production", enable_remote_compiler_verify=False)

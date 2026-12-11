@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import uuid
 from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
@@ -14,9 +13,7 @@ from app.ai.gemini import analyze_debugging_context
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.main import app
-from app.models.debug_message import DebugMessage
 from app.models.debug_session import DebugSession
-from app.models.document_chunk import DocumentChunk
 from app.models.project import Project
 from app.models.user import User
 from app.schemas.context import (
@@ -24,11 +21,10 @@ from app.schemas.context import (
     DocumentContext,
     ProjectContext,
 )
-from app.schemas.debug import DebugRequest, DebugResponse, DocumentCitation, LikelyCause
+from app.schemas.debug import DebugResponse, DocumentCitation, LikelyCause
 from app.schemas.document import DocumentSearchResultItem
 from app.services.context_assembly import ContextAssemblyService
 from app.services.retrieval import DocumentRetrievalService
-from app.services.storage import BaseStorageService, get_storage_service
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -86,7 +82,8 @@ def other_project(other_user: User) -> Project:
 MOCK_GROUNDED_RESPONSE = DebugResponse(
     problem_observed="I2C pull-up resistor missing for ESP32 GPIO21/22",
     evidence_used=[
-        "ESP32 Technical Reference Manual (p.45): GPIO21/22 do not have internal pull-ups enabled by default in open-drain mode",
+        "ESP32 Technical Reference Manual (p.45): GPIO21/22 do not have internal pull-ups "
+        "enabled by default in open-drain mode",
         "Serial log: ESP_ERR_TIMEOUT on i2c_master_write",
     ],
     likely_causes=[
@@ -101,7 +98,9 @@ MOCK_GROUNDED_RESPONSE = DebugResponse(
     ],
     proposed_fix="Add external pull-ups or enable internal weak pull-ups in code (gpio_pullup_en).",
     corrected_code="gpio_pullup_en(GPIO_NUM_21);\ngpio_pullup_en(GPIO_NUM_22);",
-    risks_limitations="Internal pull-ups (~45kΩ) may be too weak for high-speed I2C modes (>100kHz).",
+    risks_limitations=(
+        "Internal pull-ups (~45kΩ) may be too weak for high-speed I2C modes (>100kHz)."
+    ),
     follow_up_required=None,
     datasheet_citations=[
         DocumentCitation(
@@ -109,11 +108,19 @@ MOCK_GROUNDED_RESPONSE = DebugResponse(
             document_id=str(uuid.uuid4()),
             document_name="esp32_technical_reference.pdf",
             page_number=45,
-            relevant_snippet="GPIO21 and GPIO22 require external pull-up resistors for reliable I2C communication at standard bus speeds.",
-            relevance_explanation="Explains why I2C master write times out without pull-up resistance.",
+            relevant_snippet=(
+                "GPIO21 and GPIO22 require external pull-up resistors for reliable "
+                "I2C communication at standard bus speeds."
+            ),
+            relevance_explanation=(
+                "Explains why I2C master write times out without pull-up resistance."
+            ),
         )
     ],
-    grounded_summary="ESP32 I2C pins require pull-up resistors (typically 4.7kΩ to 3.3V) for open-drain bus operation.",
+    grounded_summary=(
+        "ESP32 I2C pins require pull-up resistors (typically 4.7kΩ to 3.3V) for "
+        "open-drain bus operation."
+    ),
 )
 
 
@@ -444,7 +451,8 @@ class TestGroundedDebugEndpoints:
             patch(
                 "app.routers.debug.analyze_debugging_context",
                 side_effect=RuntimeError(
-                    "Model not found for api_key=SECRET_KEY_12345 while handling PRIVATE_FIRMWARE_123"
+                    "Model not found for api_key=SECRET_KEY_12345 while handling "
+                    "PRIVATE_FIRMWARE_123"
                 ),
             ),
         ):

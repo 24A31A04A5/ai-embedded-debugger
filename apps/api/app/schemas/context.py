@@ -118,7 +118,8 @@ class AssembledDebugContext(BaseModel):
                     f" [TRUNCATED from {f.original_length} chars]" if f.is_truncated else ""
                 )
                 file_blocks.append(
-                    f'<file id="{f.file_id}" name="{f.filename}" type="{f.file_type}"{trunc_note}>\n{f.content}\n</file>'
+                    f'<file id="{f.file_id}" name="{f.filename}" '
+                    f'type="{f.file_type}"{trunc_note}>\n{f.content}\n</file>'
                 )
             sections.append("<uploaded_files>\n" + "\n".join(file_blocks) + "\n</uploaded_files>")
 
@@ -168,7 +169,8 @@ class AssembledDebugContext(BaseModel):
         if self.is_truncated and self.truncation_notes:
             notes_str = "\n".join(f"- {note}" for note in self.truncation_notes)
             sections.append(
-                f"<context_limits_notice>\nWarning: Some context items were truncated to fit budget:\n{notes_str}\n</context_limits_notice>"
+                "<context_limits_notice>\nWarning: Some context items were truncated to fit "
+                f"budget:\n{notes_str}\n</context_limits_notice>"
             )
 
         return "\n\n".join(sections)

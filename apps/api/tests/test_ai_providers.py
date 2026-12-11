@@ -16,6 +16,7 @@ from app.ai.errors import (
     AIFallbackError,
     AIProviderError,
     AIResponseValidationError,
+    classify_provider_exception,
     log_ai_failure,
 )
 from app.ai.groq import analyze_debugging_context as analyze_with_groq
@@ -431,7 +432,7 @@ def test_missing_all_provider_keys_raises_configuration_error() -> None:
     with pytest.raises(AIProviderError) as exc_info:
         providers.analyze_debugging_context(_context(), settings)
     assert exc_info.value.category == "configuration"
-    detail = providers.classify_provider_exception("groq", exc_info.value)
+    detail = classify_provider_exception("groq", exc_info.value)
     assert detail.retryable is False
 
 

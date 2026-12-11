@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 
 from fastapi import APIRouter, Response, status
 from pydantic import BaseModel, Field
@@ -30,7 +30,7 @@ class ReadinessResponse(BaseModel):
     """Readiness probe response for Kubernetes."""
 
     status: Literal["ready", "unready"]
-    checks: dict[str, dict]
+    checks: dict[str, dict[str, Any]]
 
 
 @router.get("/health", response_model=HealthResponse)
@@ -49,7 +49,7 @@ def health_check() -> HealthResponse:
 
 
 @router.get("/ready", response_model=ReadinessResponse)
-def readiness_check():
+def readiness_check() -> Response | ReadinessResponse:
     """Readiness probe - returns 200 if the application is ready to serve traffic.
 
     Checks:
@@ -113,9 +113,7 @@ def get_system_status() -> SystemStatusResponse:
         fallback
         and fallback != provider
         and (
-            settings.groq_api_key.strip()
-            if fallback == "groq"
-            else settings.gemini_api_key.strip()
+            settings.groq_api_key.strip() if fallback == "groq" else settings.gemini_api_key.strip()
         )
     )
     ai_configured = has_primary_key or settings.enable_mock_ai_responses
@@ -132,7 +130,5 @@ def get_system_status() -> SystemStatusResponse:
         rag_backend="PostgreSQL Hybrid (BM25 + pgvector)",
         storage_backend=settings.storage_backend,
         compiler_verify_enabled=verify_enabled,
-        compiler_verify_mode=(
-            "local_toolchain" if verify_enabled else "disabled_in_production"
-        ),
+        compiler_verify_mode=("local_toolchain" if verify_enabled else "disabled_in_production"),
     )

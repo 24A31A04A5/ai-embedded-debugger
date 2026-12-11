@@ -16,13 +16,10 @@ from app.models.project_file import ProjectFile
 from app.models.user import User
 from app.schemas.context import (
     AssembledDebugContext,
-    DocumentContext,
-    ProjectContext,
-    UploadedFileContext,
 )
-from app.schemas.debug import DebugResponse
+from app.schemas.debug import DebugResponse, LikelyCause
 from app.services.context_assembly import ContextAssemblyService
-from app.services.storage import BaseStorageService, get_storage_service
+from app.services.storage import get_storage_service
 
 
 @pytest.fixture
@@ -76,7 +73,7 @@ def other_project(other_user: User) -> Project:
 MOCK_DIAGNOSIS = DebugResponse(
     problem_observed="Null pointer dereference",
     evidence_used=["main.c line 42: ptr is NULL before access"],
-    likely_causes=[{"cause": "Uninitialized pointer", "plausibility": "high"}],
+    likely_causes=[LikelyCause(cause="Uninitialized pointer", plausibility="high")],
     recommended_steps=["Initialize ptr before use or check for NULL"],
     proposed_fix="Add if (!ptr) return; guard",
     corrected_code="if (ptr) { ptr->field = 1; }",

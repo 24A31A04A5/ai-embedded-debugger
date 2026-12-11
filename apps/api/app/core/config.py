@@ -100,7 +100,8 @@ class Settings(BaseSettings):
     enable_web_serial_simulation: bool = False
     enable_mock_ai_responses: bool = False
     enable_rag_mock: bool = False
-    # Compiler verification must remain disabled in production unless isolated sandbox containers are configured
+    # Compiler verification must remain disabled in production unless isolated
+    # sandbox containers are configured
     enable_remote_compiler_verify: bool = False
 
     @field_validator("database_url", mode="before")

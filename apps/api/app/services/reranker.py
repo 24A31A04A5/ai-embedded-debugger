@@ -13,14 +13,11 @@ from __future__ import annotations
 
 import logging
 import re
-import uuid
 from dataclasses import dataclass
 from enum import Enum
-from typing import Optional
 
 from sqlalchemy.orm import Session
 
-from app.models.document_chunk import DocumentChunk
 from app.schemas.document import DocumentSearchResultItem
 
 logger = logging.getLogger(__name__)
@@ -28,6 +25,7 @@ logger = logging.getLogger(__name__)
 
 class CitationValidation(Enum):
     """Status of citation validation."""
+
     VALID = "valid"
     PARTIAL = "partial"
     INVALID = "invalid"
@@ -37,6 +35,7 @@ class CitationValidation(Enum):
 @dataclass
 class RerankedResult:
     """Result after reranking with citation validation."""
+
     item: DocumentSearchResultItem
     rerank_score: float
     citation_validated: bool
@@ -47,6 +46,7 @@ class RerankedResult:
 @dataclass
 class RerankingContext:
     """Context for reranking including query and relevant chunks."""
+
     query: str
     top_k: int
     include_citations: bool = True
@@ -68,7 +68,7 @@ class DeterministicReranker:
 
     def _extract_entities(self, text: str) -> dict[str, list[str]]:
         """Extract technical entities from text (Phase 11.3 grounded analysis)."""
-        entities = {
+        entities: dict[str, list[str]] = {
             "registers": [],
             "bitfields": [],
             "pin_names": [],
@@ -108,7 +108,6 @@ class DeterministicReranker:
     ) -> float:
         """Compute entity-based reranking score."""
         query_entities = self._extract_entities(query)
-        content_entities = self._extract_entities(item.content or "")
 
         score = 0.0
 
@@ -177,7 +176,7 @@ class DeterministicReranker:
             for term in query.lower().split()[:5]:
                 if term in content_lower:
                     pos = content_lower.find(term)
-                    snippet = item.content[max(0, pos-30):pos+100]
+                    snippet = item.content[max(0, pos - 30) : pos + 100]
                     evidence.append(snippet.strip())
                     break
             return True, "General relevance citation", evidence
@@ -188,7 +187,7 @@ class DeterministicReranker:
         self,
         query: str,
         results: list[DocumentSearchResultItem],
-        context: Optional[RerankingContext] = None,
+        context: RerankingContext | None = None,
     ) -> list[RerankedResult]:
         """Rerank search results with deterministic scoring.
 
@@ -210,7 +209,6 @@ class DeterministicReranker:
 
         for item in results:
             # Compute combined rerank score
-            query_match = self._compute_query_match_score(context.query, item.content or "")
             entity_bonus = self._compute_entity_rerank_score(context.query, item)
 
             # Compute combined score with entity-aware weighting
@@ -228,13 +226,15 @@ class DeterministicReranker:
                 evidence,
             ) = self._validate_citations(context.query, item)
 
-            reranked.append(RerankedResult(
-                item=item,
-                rerank_score=combined_score,
-                citation_validated=is_valid,
-                validation_reason=reason,
-                evidence_snippets=evidence[:3],  # Limit evidence snippets
-            ))
+            reranked.append(
+                RerankedResult(
+                    item=item,
+                    rerank_score=combined_score,
+                    citation_validated=is_valid,
+                    validation_reason=reason,
+                    evidence_snippets=evidence[:3],  # Limit evidence snippets
+                )
+            )
 
         # Sort by rerank score descending
         reranked.sort(key=lambda x: x.rerank_score, reverse=True)

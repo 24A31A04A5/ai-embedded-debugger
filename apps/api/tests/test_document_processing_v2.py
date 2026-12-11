@@ -14,10 +14,10 @@ Covers:
 from __future__ import annotations
 
 import io
+
 import pytest
 from pypdf import PdfWriter
 
-from app.schemas.document import RawChunk
 from app.services.chunking import (
     DocumentChunkingService,
     classify_technical_content,
@@ -27,7 +27,6 @@ from app.services.document_extraction import (
     DocumentExtractionService,
     clean_technical_text,
 )
-
 
 # ─────────────────────────────────────────────
 # Helper to create synthetic PDF bytes for testing
@@ -41,7 +40,7 @@ def create_synthetic_pdf(page_contents: list[str]) -> bytes:
     # Note: pypdf can create blank pages, or we can use basic PDF stream
     # A lightweight minimal valid PDF generator:
     writer = PdfWriter()
-    for text in page_contents:
+    for _text in page_contents:
         # Create a blank page
         page = PageObject.create_blank_page(width=612, height=792)
         writer.add_page(page)
@@ -83,8 +82,14 @@ class TestNormalTechnicalPdfExtraction:
 
 class TestPagePreservation:
     def test_chunks_retain_accurate_1_indexed_page_numbers(self) -> None:
-        page1 = "Section 1.0 System Architecture\nThe system utilizes an ARM Cortex-M4 microcontroller running at 84 MHz."
-        page2 = "Section 2.0 Power Management\nOperating voltage range is 1.7V to 3.6V with internal voltage regulator."
+        page1 = (
+            "Section 1.0 System Architecture\nThe system utilizes an ARM Cortex-M4 "
+            "microcontroller running at 84 MHz."
+        )
+        page2 = (
+            "Section 2.0 Power Management\nOperating voltage range is 1.7V to 3.6V with "
+            "internal voltage regulator."
+        )
         page3 = "Section 3.0 Memory Mapping\nFlash memory starts at base address 0x08000000."
 
         # Chunk size set to ensure each page forms its own chunk
@@ -239,7 +244,10 @@ class TestDifficultPdfHandling:
             DocumentExtractionService.extract_pdf_content(b"NOT_A_REAL_PDF_STREAM")
 
     def test_unstructured_raw_text_chunked_cleanly(self) -> None:
-        raw_text = "Just a single continuous unstructured line of embedded notes without any headings or tables."
+        raw_text = (
+            "Just a single continuous unstructured line of embedded notes without any "
+            "headings or tables."
+        )
         chunker = DocumentChunkingService()
         chunks = chunker.chunk_text(raw_text)
 

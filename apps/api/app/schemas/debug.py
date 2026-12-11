@@ -34,7 +34,9 @@ class DebugRequest(BaseModel):
     )
     board_type: str | None = Field(
         default=None,
-        description="Optional target board type for board-specific AI guidance and default baud rates.",
+        description=(
+            "Optional target board type for board-specific AI guidance and default baud rates."
+        ),
     )
 
 
@@ -71,12 +73,18 @@ class CodeIssue(BaseModel):
     )
     confirmed: bool = Field(
         ...,
-        description="True when there is direct evidence (compiler error, observable crash, etc.). False when suspected from static reasoning only.",
+        description=(
+            "True when there is direct evidence (compiler error, observable crash, "
+            "etc.). False when suspected from static reasoning only."
+        ),
     )
     description: str = Field(..., description="Clear explanation of the issue.")
     location: str | None = Field(
         default=None,
-        description="File name, function name, or line reference where the issue was identified, if determinable.",
+        description=(
+            "File name, function name, or line reference where the issue was identified, "
+            "if determinable."
+        ),
     )
     evidence: str | None = Field(
         default=None,
@@ -96,15 +104,24 @@ class CompilerMessage(BaseModel):
     )
     severity: Literal["critical", "high", "medium", "low", "info"] = Field(
         ...,
-        description="Impact level: critical/high for build-blocking errors, medium/low for warnings, info for notes.",
+        description=(
+            "Impact level: critical/high for build-blocking errors, medium/low for "
+            "warnings, info for notes."
+        ),
     )
     is_root_cause: bool = Field(
         ...,
-        description="True for the primary error that causes the build failure or is the underlying root cause. False for secondary/cascading errors triggered by the root cause.",
+        description=(
+            "True for the primary error that causes the build failure or is the "
+            "underlying root cause. False for secondary/cascading errors triggered by "
+            "the root cause."
+        ),
     )
     file: str | None = Field(
         default=None,
-        description="Source file name or path reported by the compiler (e.g. 'main.c', 'src/uart.cpp').",
+        description=(
+            "Source file name or path reported by the compiler (e.g. 'main.c', 'src/uart.cpp')."
+        ),
     )
     line: int | None = Field(
         default=None, description="Line number reported by the compiler, if present."
@@ -115,7 +132,10 @@ class CompilerMessage(BaseModel):
     message: str = Field(..., description="The compiler/linker diagnostic message text.")
     code_context: str | None = Field(
         default=None,
-        description="Relevant source code line or snippet at the reported location, if available in the provided source code.",
+        description=(
+            "Relevant source code line or snippet at the reported location, if available "
+            "in the provided source code."
+        ),
     )
     likely_cause: str | None = Field(
         default=None,
@@ -148,19 +168,30 @@ class SerialLogEvent(BaseModel):
     ] = Field(..., description="Classification of the runtime/serial log event.")
     severity: Literal["critical", "high", "medium", "low", "info"] = Field(
         ...,
-        description="Severity of this runtime event: critical/high for crashes/panics/timeouts, medium for warnings, info for normal events.",
+        description=(
+            "Severity of this runtime event: critical/high for crashes/panics/timeouts, "
+            "medium for warnings, info for normal events."
+        ),
     )
     is_repeated: bool = Field(
         default=False,
-        description="True if this error or warning appears multiple times consecutively or cyclically in the logs.",
+        description=(
+            "True if this error or warning appears multiple times consecutively or "
+            "cyclically in the logs."
+        ),
     )
     repeat_count: int | None = Field(
         default=None,
-        description="Estimated number of times this event was repeated in the log stream, if applicable.",
+        description=(
+            "Estimated number of times this event was repeated in the log stream, if applicable."
+        ),
     )
     timestamp: str | None = Field(
         default=None,
-        description="Timestamp or log index reported in the log (e.g. '[12.450s]', '14:23:01.102', or None).",
+        description=(
+            "Timestamp or log index reported in the log (e.g. '[12.450s]', "
+            "'14:23:01.102', or None)."
+        ),
     )
     message: str = Field(..., description="The relevant log line or extracted message text.")
     evidence: str = Field(..., description="Exact snippet or excerpt from the serial logs.")
@@ -197,13 +228,16 @@ class DebugResponse(BaseModel):
     )
     root_cause_summary: str | None = Field(
         default=None,
-        description="Concise single-sentence summary of the primary root cause identified by the analysis.",
+        description=(
+            "Concise single-sentence summary of the primary root cause identified by the analysis."
+        ),
     )
     confidence_level: Literal["high", "medium", "low"] | None = Field(
         default=None,
         description=(
             "Evidence-based confidence rubric: "
-            "'high' = root cause directly confirmed by compiler error, crash log, or explicit datasheet citation with matching register/bit field; "
+            "'high' = root cause directly confirmed by compiler error, crash log, or explicit "
+            "datasheet citation with matching register/bit field; "
             "'medium' = strong inference from multiple corroborating evidence pieces; "
             "'low' = suspected cause based on code patterns alone, or critical evidence missing. "
             "This is an ordinal evidence-quality label, NOT a calibrated probability."
@@ -222,8 +256,10 @@ class DebugResponse(BaseModel):
     proposed_fix: str = Field(
         ...,
         description=(
-            "Explanation of the proposed solution. Must distinguish evidence-backed vs. suggested parts: "
-            "'Evidence-backed: [specific fix from compiler error/datasheet]. Suggested: [inferred fix needing verification].'"
+            "Explanation of the proposed solution. Must distinguish evidence-backed vs. "
+            "suggested parts: "
+            "'Evidence-backed: [specific fix from compiler error/datasheet]. Suggested: "
+            "[inferred fix needing verification].'"
         ),
     )
     corrected_code: str | None = Field(
@@ -241,34 +277,45 @@ class DebugResponse(BaseModel):
         description=(
             "What information is missing to make a confident diagnosis. "
             "If no relevant datasheet chunks were retrieved, MUST state: "
-            "'No relevant datasheet chunks retrieved for [specific topic]. Provide datasheet pages covering [topic] for grounded analysis.'"
+            "'No relevant datasheet chunks retrieved for [specific topic]. Provide datasheet "
+            "pages covering [topic] for grounded analysis.'"
         ),
     )
     datasheet_citations: list[DocumentCitation] | None = Field(
         default=None,
-        description="Traceable citations to retrieved datasheets/documents that grounded this diagnosis.",
+        description=(
+            "Traceable citations to retrieved datasheets/documents that grounded this diagnosis."
+        ),
     )
     grounded_summary: str | None = Field(
         default=None,
-        description="Key technical facts or constraints derived directly from referenced datasheets/manuals.",
+        description=(
+            "Key technical facts or constraints derived directly from referenced "
+            "datasheets/manuals."
+        ),
     )
     code_issues: list[CodeIssue] | None = Field(
         default=None,
         description=(
-            "Structured list of detected C/C++ code issues. Each entry captures the issue kind, severity, "
-            "whether it is confirmed by direct evidence or only suspected, a description, optional location, "
+            "Structured list of detected C/C++ code issues. Each entry captures the issue kind, "
+            "severity, "
+            "whether it is confirmed by direct evidence or only suspected, a description, "
+            "optional location, "
             "supporting evidence, and a fix suggestion."
         ),
     )
     compiler_messages: list[CompilerMessage] | None = Field(
         default=None,
         description=(
-            "Structured list of parsed GCC/G++/linker diagnostics from the compiler output, identifying root cause vs cascading errors, source location, and individual fix suggestions."
+            "Structured list of parsed GCC/G++/linker diagnostics from the compiler output, "
+            "identifying root cause vs cascading errors, source location, and individual fix "
+            "suggestions."
         ),
     )
     serial_log_events: list[SerialLogEvent] | None = Field(
         default=None,
         description=(
-            "Classified runtime log events, faults, panics, timeouts, or repeated anomalies extracted from serial logs."
+            "Classified runtime log events, faults, panics, timeouts, or repeated anomalies "
+            "extracted from serial logs."
         ),
     )

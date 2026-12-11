@@ -241,7 +241,7 @@ async def analyze_debugging_context_stream(
     """Validate a complete provider response before exposing SSE text or falling back."""
     settings = settings or get_settings()
     primary = settings.ai_provider
-    response_provider = primary
+    response_provider: str = primary
     try:
         raw_response = await _stream_with_retries(primary, context, settings)
     except AIProviderError as primary_error:

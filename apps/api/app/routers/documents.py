@@ -5,7 +5,7 @@ import logging
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from sqlalchemy.orm import Session
@@ -16,8 +16,6 @@ from app.core.database import get_db
 from app.core.rate_limiter import check_search_rate_limit, check_upload_rate_limit
 from app.core.security import sanitize_filename
 from app.models.document import Document
-
-
 from app.models.document_chunk import DocumentChunk
 from app.models.project import Project
 from app.models.user import User
@@ -96,7 +94,10 @@ async def upload_document(
     if current_doc_count >= settings.max_documents_per_project:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Project has reached the maximum allowed limit of {settings.max_documents_per_project} documents.",
+            detail=(
+                "Project has reached the maximum allowed limit of "
+                f"{settings.max_documents_per_project} documents."
+            ),
         )
 
     original_filename = file.filename or "document.pdf"
@@ -157,7 +158,8 @@ async def upload_document(
         if extraction_res.page_count and extraction_res.page_count > settings.max_document_pages:
             doc.extraction_status = "failed"
             doc.error_message = (
-                f"Document exceeds the maximum allowed limit of {settings.max_document_pages} pages "
+                f"Document exceeds the maximum allowed limit of {settings.max_document_pages} "
+                "pages "
                 f"(contains {extraction_res.page_count} pages)."
             )
         else:

@@ -10,11 +10,9 @@ import pytest
 
 from app.models.document import Document
 from app.models.document_chunk import DocumentChunk
-from app.schemas.document import RawChunk
 from app.services.chunking import DocumentChunkingService
-from app.services.embedding import BaseEmbeddingService, EmbeddingError, GeminiEmbeddingService
 from app.services.document_processing import DocumentProcessingService
-
+from app.services.embedding import BaseEmbeddingService, EmbeddingError, GeminiEmbeddingService
 
 # ---------------------------------------------------------------------------
 # Chunking service tests
@@ -55,7 +53,7 @@ class TestDocumentChunkingService:
         chunks_a = svc.chunk_text(text)
         chunks_b = svc.chunk_text(text)
         assert len(chunks_a) == len(chunks_b)
-        for a, b in zip(chunks_a, chunks_b):
+        for a, b in zip(chunks_a, chunks_b, strict=True):
             assert a.chunk_index == b.chunk_index
             assert a.content == b.content
 
@@ -76,11 +74,6 @@ class TestDocumentChunkingService:
             # The overlap should cause some content to appear in consecutive chunks
             # Check that consecutive chunks share some text
             for i in range(len(chunks) - 1):
-                c1_words = set(chunks[i].content.split())
-                c2_words = set(chunks[i + 1].content.split())
-                # With overlap > 0, there should be SOME overlap
-                # (unless paragraph boundaries prevent it)
-                overlap = c1_words & c2_words
                 # At minimum, check ordering is maintained
                 assert chunks[i].chunk_index < chunks[i + 1].chunk_index
 

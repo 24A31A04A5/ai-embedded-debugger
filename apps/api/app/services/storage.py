@@ -59,8 +59,8 @@ class LocalStorageService(BaseStorageService):
         # Enforce that target_path is strictly inside base_resolved and not the root itself
         try:
             target_path.relative_to(base_resolved)
-        except ValueError:
-            raise ValueError(f"Invalid storage key path traversal: {storage_key}")
+        except ValueError as err:
+            raise ValueError(f"Invalid storage key path traversal: {storage_key}") from err
 
         if target_path == base_resolved:
             raise ValueError(f"Invalid storage key path traversal: {storage_key}")
@@ -160,7 +160,8 @@ def get_storage_service() -> BaseStorageService:
             or not settings.s3_bucket_name.strip()
         ):
             raise StorageConfigurationError(
-                "STORAGE_BACKEND=s3 requires S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, and S3_BUCKET_NAME; refusing to fall back to local storage."
+                "STORAGE_BACKEND=s3 requires S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, and "
+                "S3_BUCKET_NAME; refusing to fall back to local storage."
             )
         return S3StorageService()
     if backend == "local":

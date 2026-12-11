@@ -16,7 +16,7 @@ from app.models.debug_session import DebugSession
 from app.models.project import Project
 from app.models.user import User
 from app.schemas.context import AssembledDebugContext, ProjectContext
-from app.schemas.debug import DebugResponse
+from app.schemas.debug import DebugResponse, LikelyCause
 
 
 @pytest.fixture
@@ -46,7 +46,7 @@ def mock_project(mock_user: User) -> Project:
 MOCK_DIAGNOSIS = DebugResponse(
     problem_observed="Test problem",
     evidence_used=["evidence 1"],
-    likely_causes=[{"cause": "test cause", "plausibility": "high"}],
+    likely_causes=[LikelyCause(cause="test cause", plausibility="high")],
     recommended_steps=["step 1"],
     proposed_fix="test fix",
     corrected_code="int main() {}",
@@ -142,7 +142,10 @@ def test_failed_ai_fallback_does_not_create_session(
             )
 
         assert response.status_code == 500
-        assert "primary AI provider and its configured fallback" in response.json()["detail"]["message"]
+        assert (
+            "primary AI provider and its configured fallback"
+            in response.json()["detail"]["message"]
+        )
         mock_db.add.assert_not_called()
         mock_db.commit.assert_not_called()
     finally:
@@ -235,7 +238,6 @@ def test_list_sessions(mock_user: User, mock_project: Project) -> None:
     )
 
     # First filter call returns project, second returns sessions list
-    mock_query = MagicMock()
     call_count = [0]
 
     def fake_filter(*args, **kwargs):  # type: ignore[no-untyped-def]

@@ -75,7 +75,8 @@ def is_verify_enabled_for_environment() -> tuple[bool, str | None]:
     ):
         return (
             False,
-            "Remote compilation is disabled in production unless isolated compile sandboxing is enabled.",
+            "Remote compilation is disabled in production unless isolated compile sandboxing is "
+            "enabled.",
         )
     return True, None
 
@@ -194,8 +195,18 @@ BOARD_TARGETS: dict[str, BoardTarget] = {
         board_type="esp32",
         core_id="esp32:esp32",
         fqbn="esp32:esp32:esp32",
-        gcc_c_patterns=("xtensa-esp-elf-gcc.exe", "xtensa-esp32-elf-gcc.exe", "xtensa-esp-elf-gcc", "xtensa-esp32-elf-gcc"),
-        gcc_cpp_patterns=("xtensa-esp-elf-g++.exe", "xtensa-esp32-elf-g++.exe", "xtensa-esp-elf-g++", "xtensa-esp32-elf-g++"),
+        gcc_c_patterns=(
+            "xtensa-esp-elf-gcc.exe",
+            "xtensa-esp32-elf-gcc.exe",
+            "xtensa-esp-elf-gcc",
+            "xtensa-esp32-elf-gcc",
+        ),
+        gcc_cpp_patterns=(
+            "xtensa-esp-elf-g++.exe",
+            "xtensa-esp32-elf-g++.exe",
+            "xtensa-esp-elf-g++",
+            "xtensa-esp32-elf-g++",
+        ),
     ),
 }
 
@@ -285,14 +296,14 @@ def get_verify_capabilities() -> VerifyCapabilitiesResponse:
             )
             for board_type, target in BOARD_TARGETS.items()
         ]
-        for board_type, reason in UNSUPPORTED_BOARD_REASONS.items():
+        for board_type, unsupported_reason in UNSUPPORTED_BOARD_REASONS.items():
             disabled_boards.append(
                 BoardVerifyCapability(
                     board_type=board_type,
                     supported=False,
                     fqbn=None,
                     toolchain=None,
-                    reason=env_reason or reason,
+                    reason=env_reason or unsupported_reason,
                 )
             )
         return VerifyCapabilitiesResponse(
@@ -312,7 +323,8 @@ def get_verify_capabilities() -> VerifyCapabilitiesResponse:
         reason: str | None = None
         if not supported:
             reason = (
-                f"Neither {target.core_id} core for arduino-cli nor {target.board_type} GCC was found."
+                f"Neither {target.core_id} core for arduino-cli nor {target.board_type} GCC was "
+                "found."
             )
         toolchain = "arduino-cli" if has_core else ("gcc" if has_gcc else None)
         boards.append(
@@ -448,7 +460,8 @@ def verify_source_code(request: VerifyCompileRequest) -> VerifyCompileResponse:
     if target is None:
         reason = UNSUPPORTED_BOARD_REASONS.get(
             board_key,
-            f"Verification is not available for board '{request.board_type}'. Installed targets: arduino-uno, arduino-mega, esp32.",
+            f"Verification is not available for board '{request.board_type}'. Installed targets: "
+            "arduino-uno, arduino-mega, esp32.",
         )
         return VerifyCompileResponse(
             available=False,
@@ -475,7 +488,9 @@ def verify_source_code(request: VerifyCompileRequest) -> VerifyCompileResponse:
         )
 
     try:
-        extra_names = [Path(sanitize_filename(f.filename, default="file.c")).name for f in request.files]
+        extra_names = [
+            Path(sanitize_filename(f.filename, default="file.c")).name for f in request.files
+        ]
         use_arduino_cli = _looks_like_arduino_sketch(safe_primary, request.content, extra_names)
 
         if use_arduino_cli:
@@ -483,7 +498,8 @@ def verify_source_code(request: VerifyCompileRequest) -> VerifyCompileResponse:
             cores = list_installed_cores(cli)
             if not cli or target.core_id not in cores:
                 reason = (
-                    f"arduino-cli with core '{target.core_id}' is required to verify {target.board_type} sketches, "
+                    f"arduino-cli with core '{target.core_id}' is required to verify "
+                    f"{target.board_type} sketches, "
                     "but was not found on this host."
                 )
                 return VerifyCompileResponse(
@@ -501,7 +517,8 @@ def verify_source_code(request: VerifyCompileRequest) -> VerifyCompileResponse:
         gcc_path = find_board_gcc(target, is_cpp=is_cpp)
         if not gcc_path:
             reason = (
-                f"Installed cross-compiler for board '{target.board_type}' was not found on this host."
+                f"Installed cross-compiler for board '{target.board_type}' was not found on this "
+                "host."
             )
             return VerifyCompileResponse(
                 available=False,
@@ -585,7 +602,9 @@ def _run_arduino_cli_compile(
                 fqbn=target.fqbn,
                 toolchain="arduino-cli",
                 compiler_output=msg,
-                diagnostics=[CompilerDiagnosticItem(file=safe_primary, severity="error", message=msg)],
+                diagnostics=[
+                    CompilerDiagnosticItem(file=safe_primary, severity="error", message=msg)
+                ],
                 duration_ms=elapsed,
             )
 
@@ -622,9 +641,13 @@ def _run_arduino_cli_compile(
                         continue
                     diagnostics.append(
                         CompilerDiagnosticItem(
-                            file=_clean_diag_filename(str(item.get("file") or ""), file_aliases, safe_primary),
+                            file=_clean_diag_filename(
+                                str(item.get("file") or ""), file_aliases, safe_primary
+                            ),
                             line=item.get("line") if isinstance(item.get("line"), int) else None,
-                            column=item.get("column") if isinstance(item.get("column"), int) else None,
+                            column=item.get("column")
+                            if isinstance(item.get("column"), int)
+                            else None,
                             severity=_normalize_severity(str(item.get("severity") or "error")),  # type: ignore[arg-type]
                             message=msg,
                         )
@@ -643,7 +666,11 @@ def _run_arduino_cli_compile(
                     elif sec_name in ("data", "ram"):
                         ram_bytes = size_val
 
-    combined_output_parts = [part.strip() for part in (compiler_err, compiler_out, stderr, top_error) if part and part.strip()]
+    combined_output_parts = [
+        part.strip()
+        for part in (compiler_err, compiler_out, stderr, top_error)
+        if part and part.strip()
+    ]
     if not combined_output_parts and not parsed:
         combined_output_parts = [part.strip() for part in (stdout, stderr) if part.strip()]
     combined_output = "\n".join(combined_output_parts)
@@ -684,7 +711,10 @@ def _run_gcc_syntax_check(
 
         for extra in request.files:
             extra_name = Path(sanitize_filename(extra.filename, default="header.h")).name
-            if extra_name != safe_primary and Path(extra_name).suffix.lower() in SUPPORTED_VERIFY_EXTENSIONS:
+            if (
+                extra_name != safe_primary
+                and Path(extra_name).suffix.lower() in SUPPORTED_VERIFY_EXTENSIONS
+            ):
                 file_aliases[extra_name] = extra_name
                 (work_dir / extra_name).write_text(extra.content, encoding="utf-8")
 
@@ -713,7 +743,9 @@ def _run_gcc_syntax_check(
                 fqbn=target.fqbn,
                 toolchain=Path(gcc_path).name,
                 compiler_output=msg,
-                diagnostics=[CompilerDiagnosticItem(file=safe_primary, severity="error", message=msg)],
+                diagnostics=[
+                    CompilerDiagnosticItem(file=safe_primary, severity="error", message=msg)
+                ],
                 duration_ms=elapsed,
             )
 
@@ -725,7 +757,8 @@ def _run_gcc_syntax_check(
     success = proc.returncode == 0
     if not cleaned_output and success:
         cleaned_output = (
-            f"Syntax & type verification passed ({Path(gcc_path).name}, -Wall -Wextra) in {elapsed} ms."
+            f"Syntax & type verification passed ({Path(gcc_path).name}, -Wall -Wextra) in "
+            f"{elapsed} ms."
         )
 
     return VerifyCompileResponse(

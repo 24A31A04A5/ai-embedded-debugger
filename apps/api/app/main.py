@@ -19,7 +19,6 @@ from app.core.correlation import RequestCorrelationMiddleware
 from app.core.error_monitoring import get_error_tracker
 from app.core.logging import get_request_id, setup_logging
 from app.core.security import sanitize_secrets
-from app.services.storage import StorageConfigurationError
 from app.routers import (
     analytics,
     debug,
@@ -32,6 +31,7 @@ from app.routers import (
     sessions,
     verify,
 )
+from app.services.storage import StorageConfigurationError
 
 API_VERSION = "0.1.0"
 

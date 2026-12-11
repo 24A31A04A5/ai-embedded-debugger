@@ -29,7 +29,6 @@ from app.models.project import Project
 from app.models.user import User
 from app.schemas.context import (
     AssembledDebugContext,
-    DocumentContext,
     ProjectContext,
 )
 from app.schemas.debug import (
@@ -39,7 +38,6 @@ from app.schemas.debug import (
     DocumentCitation,
     LikelyCause,
 )
-
 
 # ─────────────────────────────────────────────
 # Shared test fixtures
@@ -114,9 +112,13 @@ SYNTAX_ERROR_RESPONSE = DebugResponse(
 )
 
 WARNING_RESPONSE = DebugResponse(
-    problem_observed="Compiler warning: format '%d' expects argument of type 'int', but argument 2 has type 'uint32_t'.",
+    problem_observed=(
+        "Compiler warning: format '%d' expects argument of type 'int', but argument "
+        "2 has type 'uint32_t'."
+    ),
     evidence_used=[
-        "src/sensor.c:45:12: warning: format '%d' expects argument of type 'int', but argument 2 has type 'uint32_t' (aka 'unsigned int') [-Wformat=]",
+        "src/sensor.c:45:12: warning: format '%d' expects argument of type 'int', but argument 2 "
+        "has type 'uint32_t' (aka 'unsigned int') [-Wformat=]",
         'printf("Count: %d\\n", count);',
     ],
     likely_causes=[
@@ -138,7 +140,10 @@ WARNING_RESPONSE = DebugResponse(
             file="src/sensor.c",
             line=45,
             column=12,
-            message="format '%d' expects argument of type 'int', but argument 2 has type 'uint32_t' [-Wformat=]",
+            message=(
+                "format '%d' expects argument of type 'int', but argument 2 has type "
+                "'uint32_t' [-Wformat=]"
+            ),
             code_context='printf("Count: %d\\n", count);',
             likely_cause="uint32_t variable printed with signed integer specifier %d.",
             suggested_fix='printf("Count: %" PRIu32 "\\n", count);',
@@ -147,7 +152,10 @@ WARNING_RESPONSE = DebugResponse(
 )
 
 LINKER_ERROR_RESPONSE = DebugResponse(
-    problem_observed="Linker error: undefined reference to 'vTaskDelay' and 'xTaskCreate'. FreeRTOS tasks.c not linked.",
+    problem_observed=(
+        "Linker error: undefined reference to 'vTaskDelay' and 'xTaskCreate'. "
+        "FreeRTOS tasks.c not linked."
+    ),
     evidence_used=[
         "build/main.o: in function `app_main':",
         "main.c:18: undefined reference to `vTaskDelay'",
@@ -156,7 +164,10 @@ LINKER_ERROR_RESPONSE = DebugResponse(
     ],
     likely_causes=[
         LikelyCause(
-            cause="FreeRTOS source files or library are missing from the build linker flags / Makefile SRCS",
+            cause=(
+                "FreeRTOS source files or library are missing from the build linker flags / "
+                "Makefile SRCS"
+            ),
             plausibility="high",
         )
     ],
@@ -197,15 +208,22 @@ LINKER_ERROR_RESPONSE = DebugResponse(
 )
 
 CASCADING_ERRORS_RESPONSE = DebugResponse(
-    problem_observed="Build failure in gpio.h: typedef struct SensorConfig has syntax error on line 10, causing 4 cascading type errors in sensor.c.",
+    problem_observed=(
+        "Build failure in gpio.h: typedef struct SensorConfig has syntax error on "
+        "line 10, causing 4 cascading type errors in sensor.c."
+    ),
     evidence_used=[
-        "include/gpio.h:10:3: error: unknown type name 'uint32_t'; did you forget to '#include <stdint.h>'?",
+        "include/gpio.h:10:3: error: unknown type name 'uint32_t'; did you forget to '#include "
+        "<stdint.h>'?",
         "src/sensor.c:15:2: error: unknown type name 'SensorConfig'",
         "src/sensor.c:16:15: error: request for member 'pin' in something not a structure or union",
     ],
     likely_causes=[
         LikelyCause(
-            cause="Missing #include <stdint.h> in include/gpio.h causes typedef to fail, triggering cascading errors across all consumers",
+            cause=(
+                "Missing #include <stdint.h> in include/gpio.h causes typedef to fail, "
+                "triggering cascading errors across all consumers"
+            ),
             plausibility="high",
         )
     ],
@@ -236,7 +254,9 @@ CASCADING_ERRORS_RESPONSE = DebugResponse(
             column=2,
             message="unknown type name 'SensorConfig'",
             code_context="SensorConfig cfg;",
-            likely_cause="Cascading error: SensorConfig failed to declare due to error in gpio.h:10.",
+            likely_cause=(
+                "Cascading error: SensorConfig failed to declare due to error in gpio.h:10."
+            ),
             suggested_fix="Fix the root cause in include/gpio.h.",
         ),
         CompilerMessage(
@@ -255,7 +275,10 @@ CASCADING_ERRORS_RESPONSE = DebugResponse(
 )
 
 GROUNDED_COMPILER_RESPONSE = DebugResponse(
-    problem_observed="Compiler error: 'GPIO_PIN_21' undeclared; ESP32 technical manual indicates GPIO numbers are integers or GPIO_NUM_21.",
+    problem_observed=(
+        "Compiler error: 'GPIO_PIN_21' undeclared; ESP32 technical manual indicates "
+        "GPIO numbers are integers or GPIO_NUM_21."
+    ),
     evidence_used=[
         "main.c:12:18: error: 'GPIO_PIN_21' undeclared (first use in this function)",
         "ESP32 Technical Reference Manual (p.45): ESP-IDF uses GPIO_NUM_21 for pin definitions.",
@@ -279,11 +302,16 @@ GROUNDED_COMPILER_RESPONSE = DebugResponse(
             document_id=str(uuid.uuid4()),
             document_name="esp32_technical_reference.pdf",
             page_number=45,
-            relevant_snippet="GPIO pin identifiers in the ESP-IDF driver library are enumerated as GPIO_NUM_0 through GPIO_NUM_39.",
+            relevant_snippet=(
+                "GPIO pin identifiers in the ESP-IDF driver library are enumerated "
+                "as GPIO_NUM_0 through GPIO_NUM_39."
+            ),
             relevance_explanation="Confirms correct ESP-IDF macro naming convention.",
         )
     ],
-    grounded_summary="ESP-IDF GPIO driver uses GPIO_NUM_x rather than GPIO_PIN_x for pin identification.",
+    grounded_summary=(
+        "ESP-IDF GPIO driver uses GPIO_NUM_x rather than GPIO_PIN_x for pin identification."
+    ),
     code_issues=[
         CodeIssue(
             kind="compile_error",
@@ -357,7 +385,10 @@ class TestCompilerWarningAnalysis:
         ctx = AssembledDebugContext(
             project=ProjectContext(project_id=uuid.uuid4(), project_name="Warning Project"),
             firmware_code='printf("Count: %d\\n", count);',
-            compiler_output="src/sensor.c:45:12: warning: format '%d' expects argument of type 'int', but argument 2 has type 'uint32_t' [-Wformat=]",
+            compiler_output=(
+                "src/sensor.c:45:12: warning: format '%d' expects argument of type "
+                "'int', but argument 2 has type 'uint32_t' [-Wformat=]"
+            ),
         )
         mock_client = _fake_gemini_client(WARNING_RESPONSE)
         with patch("app.ai.gemini.genai.Client", return_value=mock_client):
@@ -383,7 +414,10 @@ class TestLinkerErrorAnalysis:
         ctx = AssembledDebugContext(
             project=ProjectContext(project_id=uuid.uuid4(), project_name="Linker Project"),
             firmware_code="vTaskDelay(100);",
-            compiler_output="main.c:18: undefined reference to `vTaskDelay'\ncollect2: error: ld returned 1 exit status",
+            compiler_output=(
+                "main.c:18: undefined reference to `vTaskDelay'\ncollect2: error: ld "
+                "returned 1 exit status"
+            ),
         )
         mock_client = _fake_gemini_client(LINKER_ERROR_RESPONSE)
         with patch("app.ai.gemini.genai.Client", return_value=mock_client):

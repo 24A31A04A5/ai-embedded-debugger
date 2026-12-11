@@ -49,7 +49,9 @@ class DebugSessionCreate(BaseModel):
     )
     board_type: str | None = Field(
         default=None,
-        description="Optional target board type for board-specific AI guidance and default baud rates.",
+        description=(
+            "Optional target board type for board-specific AI guidance and default baud rates."
+        ),
     )
 
 

@@ -30,17 +30,13 @@ from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.rate_limiter import (
     InMemoryRateLimiter,
-    RateLimitChecker,
     get_client_identifier,
     get_rate_limiter,
 )
 from app.main import app
-from app.models.document import Document
 from app.models.project import Project
-from app.models.project_file import ProjectFile
 from app.models.user import User
 from app.services.storage import BaseStorageService, get_storage_service
-
 
 # ─────────────────────────────────────────────
 # Helpers and fixtures

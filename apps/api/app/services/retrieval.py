@@ -1,4 +1,6 @@
-"""Document vector retrieval service using pgvector cosine similarity and domain-aware technical ranking."""
+"""Document vector retrieval service.
+
+Uses pgvector cosine similarity and domain-aware technical ranking."""
 
 from __future__ import annotations
 
@@ -26,7 +28,7 @@ def compute_cosine_similarity(vec_a: list[float], vec_b: list[float]) -> float:
     """
     if not vec_a or not vec_b or len(vec_a) != len(vec_b):
         return 0.0
-    dot_product = sum(a * b for a, b in zip(vec_a, vec_b))
+    dot_product = sum(a * b for a, b in zip(vec_a, vec_b, strict=True))
     norm_a = math.sqrt(sum(a * a for a in vec_a))
     norm_b = math.sqrt(sum(b * b for b in vec_b))
     if norm_a == 0.0 or norm_b == 0.0:
@@ -60,7 +62,10 @@ def extract_query_intent(query: str) -> dict[str, Any]:
 
 
 class DocumentRetrievalService:
-    """Vector similarity retrieval service over DocumentChunk embeddings scoped to a project with technical ranking."""
+    """Vector similarity retrieval over a project's DocumentChunk embeddings.
+
+    Results are re-ordered with technical ranking.
+    """
 
     def __init__(
         self,
@@ -91,7 +96,9 @@ class DocumentRetrievalService:
         has_pinout: bool | None = None,
         query_text: str | None = None,
     ) -> list[DocumentSearchResultItem]:
-        """Search chunks in a project using a pre-computed embedding vector and optional metadata filters.
+        """Search project chunks with a pre-computed embedding vector.
+
+        Optional metadata filters narrow the search.
 
         Scoped strictly to documents belonging to `project_id`.
         """
@@ -260,7 +267,7 @@ class DocumentRetrievalService:
 
         Phase 11.2 implementation
         """
-        from app.services.retrieval_bm25 import search_documents_bm25, BM25Retriever
+        from app.services.retrieval_bm25 import BM25Retriever
 
         # Get vector search results
         vector_results = self.search(
@@ -315,4 +322,4 @@ class DocumentRetrievalService:
         combined_scores.sort(key=lambda x: x[1], reverse=True)
 
         # Return top_k results
-        return [item for _, _, item in combined_scores[:top_k]]
+        return [item for _, _, item in combined_scores[:top_k] if item is not None]

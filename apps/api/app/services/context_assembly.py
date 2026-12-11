@@ -3,7 +3,8 @@ from __future__ import annotations
 import logging
 import re
 import uuid
-from typing import TYPE_CHECKING, Sequence
+from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
@@ -159,7 +160,10 @@ class ContextAssemblyService:
         top_k: int = 5,
         similarity_threshold: float = 0.0,
     ) -> AssembledDebugContext:
-        """Assemble debugging context with project isolation, storage retrieval, and budget limits."""
+        """Assemble debugging context.
+
+        Applies project isolation, storage retrieval, and budget limits.
+        """
         # 1. Verify project ownership
         try:
             proj_uuid = uuid.UUID(str(project_id))
@@ -249,6 +253,7 @@ class ContextAssemblyService:
 
                     db_file = found_file_map[requested_id]
                     try:
+                        assert self.storage is not None
                         raw_bytes = self.storage.get_file(db_file.storage_key)
                     except FileNotFoundError as err:
                         raise HTTPException(

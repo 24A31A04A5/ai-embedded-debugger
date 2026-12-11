@@ -20,6 +20,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
 from app.ai.gemini import analyze_debugging_context
 from app.core.auth import get_current_user
@@ -29,7 +30,6 @@ from app.models.project import Project
 from app.models.user import User
 from app.schemas.context import (
     AssembledDebugContext,
-    DocumentContext,
     ProjectContext,
 )
 from app.schemas.debug import (
@@ -40,7 +40,6 @@ from app.schemas.debug import (
     LikelyCause,
     SerialLogEvent,
 )
-
 
 # ─────────────────────────────────────────────
 # Shared test fixtures
@@ -89,7 +88,9 @@ def _fake_gemini_client(response_obj: DebugResponse | str) -> MagicMock:
 
 COMPLETE_DEBUG_RESPONSE = DebugResponse(
     problem_observed="I2C bus timeout and HardFault crash during BME280 sensor initialization.",
-    root_cause_summary="Missing 4.7kΩ pull-up resistors on GPIO21/22 and unchecked NULL return from malloc.",
+    root_cause_summary=(
+        "Missing 4.7kΩ pull-up resistors on GPIO21/22 and unchecked NULL return from malloc."
+    ),
     confidence_level="high",
     evidence_used=[
         "[Code] main.c:18: uint8_t *buf = malloc(256); buf[0] = 0; // unchecked malloc",
@@ -109,11 +110,14 @@ COMPLETE_DEBUG_RESPONSE = DebugResponse(
     ],
     recommended_steps=[
         "1. Check if buf == NULL after malloc() in main.c:18 before dereferencing.",
-        "2. Add gpio_pullup_en(GPIO_NUM_21) and gpio_pullup_en(GPIO_NUM_22) in firmware initialization.",
+        "2. Add gpio_pullup_en(GPIO_NUM_21) and gpio_pullup_en(GPIO_NUM_22) in firmware "
+        "initialization.",
         "3. Measure SDA and SCL idle voltage with a multimeter; verify 3.3V presence.",
         "4. Probe bus with an oscilloscope or logic analyzer to verify I2C ACK pulses.",
     ],
-    proposed_fix="Add NULL pointer validation and attach external pull-up resistors to the I2C bus.",
+    proposed_fix=(
+        "Add NULL pointer validation and attach external pull-up resistors to the I2C bus."
+    ),
     corrected_code=(
         "uint8_t *buf = malloc(256);\n"
         "if (!buf) {\n"
@@ -131,7 +135,9 @@ COMPLETE_DEBUG_RESPONSE = DebugResponse(
             document_id=str(uuid.uuid4()),
             document_name="esp32_technical_reference.pdf",
             page_number=45,
-            relevant_snippet="GPIO21 and GPIO22 require external pull-up resistors for reliable I2C operation.",
+            relevant_snippet=(
+                "GPIO21 and GPIO22 require external pull-up resistors for reliable I2C operation."
+            ),
             relevance_explanation="Explains physical bus requirement on ESP32 open-drain GPIOs.",
         )
     ],
@@ -275,7 +281,7 @@ class TestConfidenceEvidenceHandling:
             assert resp.confidence_level == conf
 
     def test_invalid_confidence_level_raises_validation_error(self) -> None:
-        with pytest.raises(Exception):
+        with pytest.raises(ValidationError):
             DebugResponse(
                 problem_observed="Issue",
                 evidence_used=["Evidence"],
@@ -304,6 +310,7 @@ class TestGroundedCitationsTraceability:
 
         assert citation.document_name == "stm32f4_reference_manual.pdf"
         assert citation.page_number == 128
+        assert citation.relevant_snippet is not None
         assert "TIM2 is a 32-bit" in citation.relevant_snippet
         assert citation.relevance_explanation is not None
 

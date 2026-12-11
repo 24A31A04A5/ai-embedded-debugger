@@ -16,22 +16,15 @@ Covers:
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
 from typing import Any
-from unittest.mock import MagicMock
 
 import pytest
 
-from app.models.document import Document
-from app.models.document_chunk import DocumentChunk
-from app.models.project import Project
-from app.models.user import User
 from app.schemas.context import AssembledDebugContext, DocumentContext, ProjectContext
 from app.services.context_assembly import (
     _build_technical_retrieval_query,
     _extract_technical_keywords,
 )
-
 
 # ─────────────────────────────────────────────────────────────────────────────
 # Fixtures

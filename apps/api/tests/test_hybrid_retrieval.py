@@ -48,7 +48,7 @@ def sample_chunks(project_id: uuid.UUID) -> list[DocumentChunk]:
             chunk_index=i,
             content=content,
             page_number=i + 1,
-            metadata_json={"section": f"Section {i+1}"},
+            metadata_json={"section": f"Section {i + 1}"},
             embedding_model="gemini-embedding-001",
             embedding=[0.1] * 3072,
             created_at=datetime.now(UTC),
@@ -84,19 +84,29 @@ class TestBM25Retriever:
         assert retriever.b == 0.75
         assert retriever.project_id == project_id
 
-    def test_bm25_retriever_custom_parameters(self, mock_db: MagicMock, project_id: uuid.UUID) -> None:
+    def test_bm25_retriever_custom_parameters(
+        self, mock_db: MagicMock, project_id: uuid.UUID
+    ) -> None:
         """BM25Retriever should accept custom k1 and b parameters."""
         retriever = BM25Retriever(mock_db, project_id, k1=1.2, b=0.5)
         assert retriever.k1 == 1.2
         assert retriever.b == 0.5
 
-    def test_empty_query_returns_empty_list(self, mock_db: MagicMock, project_id: uuid.UUID) -> None:
+    def test_empty_query_returns_empty_list(
+        self, mock_db: MagicMock, project_id: uuid.UUID
+    ) -> None:
         """Empty query should return empty results."""
         retriever = BM25Retriever(mock_db, project_id)
         assert retriever.search_bm25("") == []
         assert retriever.search_bm25("   ") == []
 
-    def test_bm25_search_returns_results(self, mock_db: MagicMock, project_id: uuid.UUID, sample_chunks: list[DocumentChunk], sample_document: Document) -> None:
+    def test_bm25_search_returns_results(
+        self,
+        mock_db: MagicMock,
+        project_id: uuid.UUID,
+        sample_chunks: list[DocumentChunk],
+        sample_document: Document,
+    ) -> None:
         """BM25 search should return scored results for matching terms."""
         retriever = BM25Retriever(mock_db, project_id)
 
@@ -109,15 +119,21 @@ class TestBM25Retriever:
         mock_db.query.return_value = query_result
 
         # Mock the internal avg_doc_len and doc_count properties by setting the private attributes
-        with patch.object(retriever, '_avg_doc_len', 100.0):
-            with patch.object(retriever, '_doc_count', len(sample_chunks)):
+        with patch.object(retriever, "_avg_doc_len", 100.0):
+            with patch.object(retriever, "_doc_count", len(sample_chunks)):
                 results = retriever.search_bm25("GPIO", top_k=5)
 
         assert len(results) > 0
         assert all(isinstance(r, DocumentSearchResultItem) for r in results)
         assert all(r.similarity_score > 0 for r in results)
 
-    def test_bm25_search_ranks_by_relevance(self, mock_db: MagicMock, project_id: uuid.UUID, sample_chunks: list[DocumentChunk], sample_document: Document) -> None:
+    def test_bm25_search_ranks_by_relevance(
+        self,
+        mock_db: MagicMock,
+        project_id: uuid.UUID,
+        sample_chunks: list[DocumentChunk],
+        sample_document: Document,
+    ) -> None:
         """BM25 should rank chunks by term frequency and IDF."""
         retriever = BM25Retriever(mock_db, project_id)
 
@@ -130,14 +146,20 @@ class TestBM25Retriever:
         mock_db.query.return_value = query_result
 
         # Mock avg_doc_len
-        with patch.object(retriever, '_avg_doc_len', 100.0):
+        with patch.object(retriever, "_avg_doc_len", 100.0):
             results = retriever.search_bm25("GPIO pin", top_k=3)
 
         # Results should be sorted by score descending
         scores = [r.similarity_score for r in results]
         assert scores == sorted(scores, reverse=True)
 
-    def test_bm25_search_no_matches_returns_empty(self, mock_db: MagicMock, project_id: uuid.UUID, sample_chunks: list[DocumentChunk], sample_document: Document) -> None:
+    def test_bm25_search_no_matches_returns_empty(
+        self,
+        mock_db: MagicMock,
+        project_id: uuid.UUID,
+        sample_chunks: list[DocumentChunk],
+        sample_document: Document,
+    ) -> None:
         """Query with no matching terms should return empty list."""
         retriever = BM25Retriever(mock_db, project_id)
 
@@ -150,7 +172,7 @@ class TestBM25Retriever:
         mock_db.query.return_value = query_result
 
         # Mock avg_doc_len
-        with patch.object(retriever, '_avg_doc_len', 100.0):
+        with patch.object(retriever, "_avg_doc_len", 100.0):
             results = retriever.search_bm25("nonexistent term xyz", top_k=5)
 
         assert results == []
@@ -159,7 +181,13 @@ class TestBM25Retriever:
 class TestHybridSearchRRF:
     """Tests for Reciprocal Rank Fusion hybrid search."""
 
-    def test_hybrid_search_combines_vector_and_bm25(self, mock_db: MagicMock, project_id: uuid.UUID, sample_chunks: list[DocumentChunk], sample_document: Document) -> None:
+    def test_hybrid_search_combines_vector_and_bm25(
+        self,
+        mock_db: MagicMock,
+        project_id: uuid.UUID,
+        sample_chunks: list[DocumentChunk],
+        sample_document: Document,
+    ) -> None:
         """search_hybrid should combine vector and BM25 results using RRF."""
         svc = DocumentRetrievalService(mock_db)
 
@@ -212,7 +240,9 @@ class TestHybridSearchRRF:
         ]
 
         with patch.object(svc, "search", return_value=vector_results):
-            with patch("app.services.retrieval_bm25.search_documents_bm25", return_value=bm25_results):
+            with patch(
+                "app.services.retrieval_bm25.search_documents_bm25", return_value=bm25_results
+            ):
                 results = svc.search_hybrid(
                     project_id=project_id,
                     query="GPIO register",
@@ -228,7 +258,13 @@ class TestHybridSearchRRF:
         # Overlapping chunk (sample_chunks[0]) should rank higher due to RRF
         assert results[0].chunk_id in [sample_chunks[0].id, sample_chunks[2].id]
 
-    def test_hybrid_search_without_bm25(self, mock_db: MagicMock, project_id: uuid.UUID, sample_chunks: list[DocumentChunk], sample_document: Document) -> None:
+    def test_hybrid_search_without_bm25(
+        self,
+        mock_db: MagicMock,
+        project_id: uuid.UUID,
+        sample_chunks: list[DocumentChunk],
+        sample_document: Document,
+    ) -> None:
         """search_hybrid should work with vector only when include_bm25=False."""
         svc = DocumentRetrievalService(mock_db)
 
@@ -256,7 +292,13 @@ class TestHybridSearchRRF:
         assert len(results) == 1
         assert results[0].chunk_id == sample_chunks[0].id
 
-    def test_hybrid_search_rrf_scoring(self, mock_db: MagicMock, project_id: uuid.UUID, sample_chunks: list[DocumentChunk], sample_document: Document) -> None:
+    def test_hybrid_search_rrf_scoring(
+        self,
+        mock_db: MagicMock,
+        project_id: uuid.UUID,
+        sample_chunks: list[DocumentChunk],
+        sample_document: Document,
+    ) -> None:
         """RRF scoring should properly combine ranks from both retrievers."""
         svc = DocumentRetrievalService(mock_db)
 
@@ -308,7 +350,9 @@ class TestHybridSearchRRF:
         ]
 
         with patch.object(svc, "search", return_value=vector_results):
-            with patch("app.services.retrieval_bm25.search_documents_bm25", return_value=bm25_results):
+            with patch(
+                "app.services.retrieval_bm25.search_documents_bm25", return_value=bm25_results
+            ):
                 results = svc.search_hybrid(
                     project_id=project_id,
                     query="test",
@@ -325,7 +369,13 @@ class TestHybridSearchRRF:
         # Chunk 1: vector rank 2 + bm25 rank 1 = 1/62 + 1/61
         # They should have equal or nearly equal scores
 
-    def test_hybrid_search_respects_top_k(self, mock_db: MagicMock, project_id: uuid.UUID, sample_chunks: list[DocumentChunk], sample_document: Document) -> None:
+    def test_hybrid_search_respects_top_k(
+        self,
+        mock_db: MagicMock,
+        project_id: uuid.UUID,
+        sample_chunks: list[DocumentChunk],
+        sample_document: Document,
+    ) -> None:
         """Hybrid search should respect top_k limit."""
         svc = DocumentRetrievalService(mock_db)
 
@@ -357,7 +407,9 @@ class TestHybridSearchRRF:
 
         assert len(results) == 3
 
-    def test_hybrid_search_handles_empty_results(self, mock_db: MagicMock, project_id: uuid.UUID) -> None:
+    def test_hybrid_search_handles_empty_results(
+        self, mock_db: MagicMock, project_id: uuid.UUID
+    ) -> None:
         """Hybrid search should handle empty results gracefully."""
         svc = DocumentRetrievalService(mock_db)
 
@@ -375,7 +427,13 @@ class TestHybridSearchRRF:
 class TestRRFParameters:
     """Tests for RRF configuration parameters."""
 
-    def test_rrf_k_parameter_affects_ranking(self, mock_db: MagicMock, project_id: uuid.UUID, sample_chunks: list[DocumentChunk], sample_document: Document) -> None:
+    def test_rrf_k_parameter_affects_ranking(
+        self,
+        mock_db: MagicMock,
+        project_id: uuid.UUID,
+        sample_chunks: list[DocumentChunk],
+        sample_document: Document,
+    ) -> None:
         """Different RRF k values should produce different rankings."""
         svc = DocumentRetrievalService(mock_db)
 
@@ -427,7 +485,13 @@ class TestRRFParameters:
         # With larger k, ranks are more flattened
         assert len(results_k10) == len(results_k100) == 2
 
-    def test_bm25_vector_weights(self, mock_db: MagicMock, project_id: uuid.UUID, sample_chunks: list[DocumentChunk], sample_document: Document) -> None:
+    def test_bm25_vector_weights(
+        self,
+        mock_db: MagicMock,
+        project_id: uuid.UUID,
+        sample_chunks: list[DocumentChunk],
+        sample_document: Document,
+    ) -> None:
         """Weight parameters should affect final ranking."""
         svc = DocumentRetrievalService(mock_db)
 
@@ -458,7 +522,9 @@ class TestRRFParameters:
         ]
 
         with patch.object(svc, "search", return_value=vector_results):
-            with patch("app.services.retrieval_bm25.search_documents_bm25", return_value=bm25_results):
+            with patch(
+                "app.services.retrieval_bm25.search_documents_bm25", return_value=bm25_results
+            ):
                 # Heavy vector weight
                 results_vec = svc.search_hybrid(
                     project_id=project_id,
@@ -488,7 +554,13 @@ class TestRRFParameters:
 class TestSearchDocumentsBM25Function:
     """Tests for the convenience function search_documents_bm25."""
 
-    def test_convenience_function_works(self, mock_db: MagicMock, project_id: uuid.UUID, sample_chunks: list[DocumentChunk], sample_document: Document) -> None:
+    def test_convenience_function_works(
+        self,
+        mock_db: MagicMock,
+        project_id: uuid.UUID,
+        sample_chunks: list[DocumentChunk],
+        sample_document: Document,
+    ) -> None:
         """search_documents_bm25 should work as a convenience wrapper."""
         # Create BM25Retriever instance (same as the function does)
         retriever = BM25Retriever(mock_db, project_id)
@@ -502,8 +574,8 @@ class TestSearchDocumentsBM25Function:
         mock_db.query.return_value = query_result
 
         # Mock the internal avg_doc_len and doc_count properties by setting the private attributes
-        with patch.object(retriever, '_avg_doc_len', 100.0):
-            with patch.object(retriever, '_doc_count', len(sample_chunks)):
+        with patch.object(retriever, "_avg_doc_len", 100.0):
+            with patch.object(retriever, "_doc_count", len(sample_chunks)):
                 results = search_documents_bm25(
                     db=mock_db,
                     project_id=project_id,
@@ -514,16 +586,23 @@ class TestSearchDocumentsBM25Function:
         assert len(results) > 0
         assert all(isinstance(r, DocumentSearchResultItem) for r in results)
 
-    def test_convenience_function_custom_parameters(self, mock_db: MagicMock, project_id: uuid.UUID, sample_chunks: list[DocumentChunk], sample_document: Document) -> None:
+    def test_convenience_function_custom_parameters(
+        self,
+        mock_db: MagicMock,
+        project_id: uuid.UUID,
+        sample_chunks: list[DocumentChunk],
+        sample_document: Document,
+    ) -> None:
         """Convenience function should accept custom BM25 parameters."""
         retriever = BM25Retriever(mock_db, project_id)
 
-        with patch.object(retriever, '_avg_doc_len', 100.0):
+        with patch.object(retriever, "_avg_doc_len", 100.0):
             query_result = MagicMock()
-            query_result.join.return_value.filter.return_value.options.return_value.all.return_value = [
-                (chunk, sample_document.filename) for chunk in sample_chunks
-            ]
-            query_result.join.return_value.filter.return_value.count.return_value = len(sample_chunks)
+            chain = query_result.join.return_value.filter.return_value.options.return_value
+            chain.all.return_value = [(chunk, sample_document.filename) for chunk in sample_chunks]
+            query_result.join.return_value.filter.return_value.count.return_value = len(
+                sample_chunks
+            )
             mock_db.query.return_value = query_result
 
             results = search_documents_bm25(

@@ -3,13 +3,11 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models.document_chunk import DocumentChunk
 from app.schemas.document import DocumentSearchResultItem
 from app.services.reranker import (
     CitationValidation,
@@ -49,7 +47,7 @@ def sample_results() -> list[DocumentSearchResultItem]:
             page_number=i + 1,
             chunk_index=i,
             similarity_score=0.8 - i * 0.05,
-            metadata_json={"section": f"Section {i+1}"},
+            metadata_json={"section": f"Section {i + 1}"},
         )
         results.append(result)
 
@@ -122,7 +120,9 @@ class TestQueryMatchScore:
 class TestEntityRerankScore:
     """Tests for entity-based reranking bonus."""
 
-    def test_matching_register_address_bonus(self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]) -> None:
+    def test_matching_register_address_bonus(
+        self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]
+    ) -> None:
         """Matching register address in query and content should give bonus."""
         reranker = DeterministicReranker(mock_db)
         query = "register 0x3FF44004"
@@ -130,7 +130,9 @@ class TestEntityRerankScore:
         score = reranker._compute_entity_rerank_score(query, item)
         assert score >= 0.3
 
-    def test_matching_pin_name_bonus(self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]) -> None:
+    def test_matching_pin_name_bonus(
+        self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]
+    ) -> None:
         """Matching pin name should give bonus."""
         reranker = DeterministicReranker(mock_db)
         query = "GPIO4 pin"
@@ -138,7 +140,9 @@ class TestEntityRerankScore:
         score = reranker._compute_entity_rerank_score(query, item)
         assert score >= 0.2
 
-    def test_matching_spec_value_bonus(self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]) -> None:
+    def test_matching_spec_value_bonus(
+        self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]
+    ) -> None:
         """Matching specification value should give bonus."""
         reranker = DeterministicReranker(mock_db)
         query = "3.3V voltage"
@@ -146,7 +150,9 @@ class TestEntityRerankScore:
         score = reranker._compute_entity_rerank_score(query, item)
         assert score >= 0.1
 
-    def test_no_entity_match_zero_bonus(self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]) -> None:
+    def test_no_entity_match_zero_bonus(
+        self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]
+    ) -> None:
         """No entity matches should return zero bonus."""
         reranker = DeterministicReranker(mock_db)
         query = "USB endpoint"
@@ -176,7 +182,9 @@ class TestEntityRerankScore:
 class TestCitationValidation:
     """Tests for citation validation against source chunks."""
 
-    def test_register_citation_validated(self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]) -> None:
+    def test_register_citation_validated(
+        self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]
+    ) -> None:
         """Register references in query should be validated against content."""
         reranker = DeterministicReranker(mock_db)
         query = "CR1 register configuration"
@@ -186,7 +194,9 @@ class TestCitationValidation:
         assert "Register citation validated" in reason
         assert len(evidence) > 0
 
-    def test_pin_citation_validated(self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]) -> None:
+    def test_pin_citation_validated(
+        self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]
+    ) -> None:
         """Pin references should be validated."""
         reranker = DeterministicReranker(mock_db)
         query = "GPIO4 pin setup"
@@ -195,7 +205,9 @@ class TestCitationValidation:
         assert is_valid is True
         assert "Pin citation validated" in reason
 
-    def test_voltage_citation_validated(self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]) -> None:
+    def test_voltage_citation_validated(
+        self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]
+    ) -> None:
         """Voltage specification citations should be validated."""
         reranker = DeterministicReranker(mock_db)
         query = "3.3V supply voltage"
@@ -204,7 +216,9 @@ class TestCitationValidation:
         assert is_valid is True
         assert "Spec citation validated" in reason
 
-    def test_general_relevance_citation(self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]) -> None:
+    def test_general_relevance_citation(
+        self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]
+    ) -> None:
         """High general relevance should pass as citation."""
         reranker = DeterministicReranker(mock_db)
         # Use a query that has high relevance but doesn't match specific patterns
@@ -215,7 +229,9 @@ class TestCitationValidation:
         assert is_valid is True
         assert "General relevance citation" in reason
 
-    def test_no_citation_invalid(self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]) -> None:
+    def test_no_citation_invalid(
+        self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]
+    ) -> None:
         """Unrelated query should fail citation validation."""
         reranker = DeterministicReranker(mock_db)
         query = "USB PHY configuration"
@@ -245,7 +261,9 @@ class TestCitationValidation:
 class TestRerankResults:
     """Tests for the main rerank_results method."""
 
-    def test_rerank_returns_reranked_results(self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]) -> None:
+    def test_rerank_returns_reranked_results(
+        self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]
+    ) -> None:
         """rerank_results should return list of RerankedResult."""
         reranker = DeterministicReranker(mock_db)
         query = "GPIO register"
@@ -258,7 +276,9 @@ class TestRerankResults:
         assert all(hasattr(r, "validation_reason") for r in results)
         assert all(hasattr(r, "evidence_snippets") for r in results)
 
-    def test_rerank_sorts_by_score_descending(self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]) -> None:
+    def test_rerank_sorts_by_score_descending(
+        self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]
+    ) -> None:
         """Results should be sorted by rerank_score descending."""
         reranker = DeterministicReranker(mock_db)
         query = "GPIO register"
@@ -267,7 +287,9 @@ class TestRerankResults:
         scores = [r.rerank_score for r in results]
         assert scores == sorted(scores, reverse=True)
 
-    def test_rerank_filters_by_relevance_threshold(self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]) -> None:
+    def test_rerank_filters_by_relevance_threshold(
+        self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]
+    ) -> None:
         """Results below min_relevance_threshold should be filtered out."""
         reranker = DeterministicReranker(mock_db)
         query = "unrelated query xyz"
@@ -277,7 +299,9 @@ class TestRerankResults:
         # All results should have score >= 0.5 or be empty
         assert all(r.rerank_score >= 0.5 for r in results)
 
-    def test_rerank_respects_top_k_limit(self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]) -> None:
+    def test_rerank_respects_top_k_limit(
+        self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]
+    ) -> None:
         """rerank_results_with_limit should respect top_k."""
         reranker = DeterministicReranker(mock_db)
         query = "GPIO"
@@ -291,7 +315,9 @@ class TestRerankResults:
         results = reranker.rerank_results("query", [])
         assert results == []
 
-    def test_rerank_preserves_original_item(self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]) -> None:
+    def test_rerank_preserves_original_item(
+        self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]
+    ) -> None:
         """Reranked result should preserve original search result item."""
         reranker = DeterministicReranker(mock_db)
         query = "GPIO register"
@@ -300,7 +326,9 @@ class TestRerankResults:
         assert len(results) > 0
         assert results[0].item is not None
         assert isinstance(results[0].item, DocumentSearchResultItem)
-        assert results[0].item.chunk_id == sample_results[0].chunk_id or results[0].item.chunk_id in [r.chunk_id for r in sample_results]
+        assert results[0].item.chunk_id == sample_results[0].chunk_id or results[
+            0
+        ].item.chunk_id in [r.chunk_id for r in sample_results]
 
 
 class TestRerankingContext:
@@ -341,7 +369,9 @@ class TestCitationValidationEnum:
 class TestRerankedResultDataclass:
     """Tests for RerankedResult dataclass."""
 
-    def test_reranked_result_creation(self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]) -> None:
+    def test_reranked_result_creation(
+        self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]
+    ) -> None:
         """RerankedResult should be creatable with all fields."""
         item = sample_results[0]
         result = RerankedResult(
@@ -361,7 +391,9 @@ class TestRerankedResultDataclass:
 class TestRerankerIntegration:
     """Integration-style tests for reranker with realistic scenarios."""
 
-    def test_embedded_query_reranking(self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]) -> None:
+    def test_embedded_query_reranking(
+        self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]
+    ) -> None:
         """Typical embedded query should rerank register/spec content higher."""
         reranker = DeterministicReranker(mock_db)
         query = "TIM2 CR1 register 0x40000000 prescaler"
@@ -371,7 +403,9 @@ class TestRerankerIntegration:
         assert results[0].item.content is not None
         assert "TIM2" in results[0].item.content or "CR1" in results[0].item.content
 
-    def test_gpio_query_prefers_gpio_chunks(self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]) -> None:
+    def test_gpio_query_prefers_gpio_chunks(
+        self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]
+    ) -> None:
         """GPIO query should prefer chunks with GPIO content."""
         reranker = DeterministicReranker(mock_db)
         query = "GPIO4 capacitive touch setup"
@@ -380,7 +414,9 @@ class TestRerankerIntegration:
         # Result 0 (GPIO4) should rank highest
         assert "GPIO4" in results[0].item.content
 
-    def test_voltage_query_prefers_spec_chunks(self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]) -> None:
+    def test_voltage_query_prefers_spec_chunks(
+        self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]
+    ) -> None:
         """Voltage query should prefer specification chunks."""
         reranker = DeterministicReranker(mock_db)
         query = "VDD 3.3V maximum voltage"
@@ -389,7 +425,9 @@ class TestRerankerIntegration:
         # Result 3 (voltage spec) should rank highest
         assert "3.3V" in results[0].item.content
 
-    def test_citation_evidence_included(self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]) -> None:
+    def test_citation_evidence_included(
+        self, mock_db: MagicMock, sample_results: list[DocumentSearchResultItem]
+    ) -> None:
         """Validated citations should include evidence snippets."""
         reranker = DeterministicReranker(mock_db)
         query = "GPIO register"

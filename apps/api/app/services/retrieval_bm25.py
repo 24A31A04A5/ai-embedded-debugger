@@ -14,9 +14,8 @@ from __future__ import annotations
 import logging
 import math
 import uuid
-from typing import Optional
 
-from sqlalchemy import or_, func
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.models.document_chunk import DocumentChunk
@@ -33,7 +32,8 @@ class BM25Retriever:
     """BM25 full-text search retriever scoped to a project.
 
     This implements the standard BM25 scoring function:
-    score(tf, df, doc_len, avg_len) = IDF * (tf * (k1 + 1)) / (tf + k1 * (1 - b + b * doc_len / avg_len))
+    score(tf, df, doc_len, avg_len) =
+        IDF * (tf * (k1 + 1)) / (tf + k1 * (1 - b + b * doc_len / avg_len))
 
     For simplicity and performance, this implementation:
     1. Uses PostgreSQL's full-text search capabilities via to_tsvector
@@ -52,8 +52,8 @@ class BM25Retriever:
         self.project_id = project_id
         self.k1 = k1
         self.b = b
-        self._avg_doc_len: Optional[float] = None
-        self._doc_count: Optional[int] = None
+        self._avg_doc_len: float | None = None
+        self._doc_count: int | None = None
         self._df_cache: dict[str, int] = {}
 
     @property
@@ -61,6 +61,7 @@ class BM25Retriever:
         """Compute average document length for length normalization."""
         if self._avg_doc_len is None:
             from app.models.document import Document
+
             try:
                 # Use content word count as document length
                 result = (
@@ -69,7 +70,9 @@ class BM25Retriever:
                     .filter(Document.project_id == self.project_id)
                     .scalar()
                 )
-                self._avg_doc_len = result if isinstance(result, (int, float)) and result > 0 else 100.0  # Default 100 chars
+                self._avg_doc_len = (
+                    result if isinstance(result, (int, float)) and result > 0 else 100.0
+                )  # Default 100 chars
             except (TypeError, AttributeError):
                 self._avg_doc_len = 100.0  # Default for test mocks
         return self._avg_doc_len
@@ -79,6 +82,7 @@ class BM25Retriever:
         """Total number of chunks in the project."""
         if self._doc_count is None:
             from app.models.document import Document
+
             try:
                 self._doc_count = (
                     self.db.query(DocumentChunk)
@@ -88,7 +92,9 @@ class BM25Retriever:
                 )
                 # Handle mock or invalid return values
                 if not isinstance(self._doc_count, int):
-                    self._doc_count = len(self.db.query(DocumentChunk).all()) if hasattr(self.db, 'query') else 5
+                    self._doc_count = (
+                        len(self.db.query(DocumentChunk).all()) if hasattr(self.db, "query") else 5
+                    )
             except (TypeError, AttributeError):
                 self._doc_count = 5  # Default for test mocks
         return self._doc_count
@@ -162,9 +168,7 @@ class BM25Retriever:
                     continue
 
                 # Document frequency for this term (approximated)
-                df = sum(
-                    1 for c, _ in chunks if term in (c.content.lower() if c.content else "")
-                )
+                df = sum(1 for c, _ in chunks if term in (c.content.lower() if c.content else ""))
 
                 idf = self._compute_idf(df)
 
@@ -175,19 +179,21 @@ class BM25Retriever:
                     score += idf * (numerator / denominator)
 
             if score > 0:
-                results.append((
-                    score,
-                    DocumentSearchResultItem(
-                        chunk_id=chunk.id,
-                        document_id=chunk.document_id,
-                        document_name=doc_name,
-                        content=chunk.content,
-                        page_number=chunk.page_number,
-                        chunk_index=chunk.chunk_index,
-                        similarity_score=score,  # BM25 score, not cosine similarity
-                        metadata_json=chunk.metadata_json,
-                    ),
-                ))
+                results.append(
+                    (
+                        score,
+                        DocumentSearchResultItem(
+                            chunk_id=chunk.id,
+                            document_id=chunk.document_id,
+                            document_name=doc_name,
+                            content=chunk.content,
+                            page_number=chunk.page_number,
+                            chunk_index=chunk.chunk_index,
+                            similarity_score=score,  # BM25 score, not cosine similarity
+                            metadata_json=chunk.metadata_json,
+                        ),
+                    )
+                )
 
         # Sort by score descending and return top_k
         results.sort(key=lambda x: x[0], reverse=True)

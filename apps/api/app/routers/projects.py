@@ -63,7 +63,10 @@ def delete_project(
 
     storage_keys: list[str] = [
         item.storage_key
-        for item in (*(getattr(project, "files", None) or []), *(getattr(project, "documents", None) or []))
+        for item in (
+            *(getattr(project, "files", None) or []),
+            *(getattr(project, "documents", None) or []),
+        )
         if getattr(item, "storage_key", None)
     ]
 
