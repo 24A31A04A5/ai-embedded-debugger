@@ -31,6 +31,9 @@ class Settings(BaseSettings):
     app_env: str = "development"
     log_level: str = "INFO"
     clerk_secret_key: str = ""
+    # Origins allowed in the Clerk session token's `azp` claim. Comma-separated or JSON list.
+    # When empty, the non-wildcard CORS_ORIGINS are used. See resolve_clerk_authorized_parties.
+    clerk_authorized_parties: list[str] | str = []
     ai_provider: Literal["groq", "gemini"] = "groq"
     ai_fallback_provider: Literal["groq", "gemini"] | None = "gemini"
     groq_api_key: str = ""
@@ -147,6 +150,82 @@ class Settings(BaseSettings):
         if isinstance(v, list):
             return [str(origin).strip() for origin in v if str(origin).strip()]
         return DEFAULT_LOCAL_CORS_ORIGINS
+
+    @field_validator("clerk_authorized_parties", mode="before")
+    @classmethod
+    def parse_clerk_authorized_parties(cls, v: Any) -> list[str]:
+        if v is None:
+            return []
+        if isinstance(v, str):
+            v_stripped = v.strip()
+            if not v_stripped:
+                return []
+            if v_stripped.startswith("[") and v_stripped.endswith("]"):
+                try:
+                    parsed = json.loads(v_stripped)
+                except ValueError:
+                    parsed = None
+                if isinstance(parsed, list):
+                    return [str(item).strip() for item in parsed if str(item).strip()]
+            return [item.strip() for item in v_stripped.split(",") if item.strip()]
+        if isinstance(v, list):
+            return [str(item).strip() for item in v if str(item).strip()]
+        return []
+
+    @property
+    def is_production(self) -> bool:
+        return self.app_env.strip().lower() == "production"
+
+    def resolve_clerk_authorized_parties(self) -> list[str] | None:
+        """Return the origins accepted in a session token's `azp` claim.
+
+        Order: CLERK_AUTHORIZED_PARTIES, else the non-wildcard CORS_ORIGINS. Wildcards are
+        never accepted as authorized parties. In production, localhost origins are dropped and
+        an empty result raises ClerkAuthConfigurationError (fail closed). Outside production,
+        an empty result returns None, which keeps Clerk's default (no azp check) for local work.
+        """
+        explicit = _normalize_origins(self.clerk_authorized_parties)
+        if explicit:
+            parties = explicit
+        else:
+            cors = self.cors_origins if isinstance(self.cors_origins, list) else []
+            parties = _normalize_origins(cors)
+
+        if self.is_production:
+            parties = [p for p in parties if not _is_local_origin(p)]
+            if not parties:
+                raise ClerkAuthConfigurationError(
+                    "No Clerk authorized parties configured for production. Set "
+                    "CLERK_AUTHORIZED_PARTIES (or a non-local CORS_ORIGINS) to the deployed "
+                    "frontend origin."
+                )
+            return parties
+        return parties or None
+
+
+class ClerkAuthConfigurationError(RuntimeError):
+    """Raised when production auth cannot build a safe authorized-parties allowlist."""
+
+
+_LOCAL_HOSTS = ("localhost", "127.0.0.1", "0.0.0.0", "[::1]")
+
+
+def _normalize_origins(values: list[str] | str) -> list[str]:
+    items = values if isinstance(values, list) else [values]
+    result: list[str] = []
+    for item in items:
+        origin = str(item).strip().rstrip("/")
+        if not origin or "*" in origin or origin in result:
+            continue
+        result.append(origin)
+    return result
+
+
+def _is_local_origin(origin: str) -> bool:
+    host = origin.split("://", 1)[-1].split("/", 1)[0].rsplit(":", 1)[0]
+    if origin.split("://", 1)[-1].startswith("[::1]"):
+        return True
+    return host in _LOCAL_HOSTS
 
 
 @lru_cache

@@ -14,7 +14,11 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.base import BaseHTTPMiddleware
 
-from app.core.config import DEFAULT_LOCAL_CORS_ORIGINS, get_settings
+from app.core.config import (
+    DEFAULT_LOCAL_CORS_ORIGINS,
+    ClerkAuthConfigurationError,
+    get_settings,
+)
 from app.core.correlation import RequestCorrelationMiddleware
 from app.core.error_monitoring import get_error_tracker
 from app.core.logging import get_request_id, setup_logging
@@ -69,6 +73,14 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
                 )
         if current_settings.cors_origins == DEFAULT_LOCAL_CORS_ORIGINS:
             logger.warning("CORS_ORIGINS is using development defaults in production.")
+        try:
+            parties = current_settings.resolve_clerk_authorized_parties()
+            logger.info("Clerk authorized parties configured: %d origin(s).", len(parties or []))
+        except ClerkAuthConfigurationError:
+            logger.error(
+                "No Clerk authorized parties for production; authenticated endpoints will "
+                "return 503. Set CLERK_AUTHORIZED_PARTIES to the deployed frontend origin."
+            )
         if current_settings.expose_error_details:
             logger.warning("EXPOSE_ERROR_DETAILS is enabled in production; details may leak.")
     else:

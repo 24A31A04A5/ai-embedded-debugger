@@ -7,7 +7,7 @@ from clerk_backend_api.security.types import AuthenticateRequestOptions
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
+from app.core.config import ClerkAuthConfigurationError, get_settings
 from app.core.database import get_db
 from app.core.security import sanitize_secrets
 from app.models.user import User
@@ -40,8 +40,17 @@ def verify_clerk_token(
 ) -> dict[str, Any]:
     """Verify the Clerk JWT and return the payload."""
     try:
+        authorized_parties = get_settings().resolve_clerk_authorized_parties()
+    except ClerkAuthConfigurationError as e:
+        logger.error("Clerk auth misconfigured: %s", e)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Authentication is not configured.",
+        ) from e
+    try:
         request_state = clerk.authenticate_request(
-            FastApiRequestAdapter(request), AuthenticateRequestOptions()
+            FastApiRequestAdapter(request),
+            AuthenticateRequestOptions(authorized_parties=authorized_parties),
         )
         if not request_state.is_signed_in:
             raise HTTPException(
