@@ -10,8 +10,8 @@ const nextConfig: NextConfig = {
     process.env.NEXT_OUTPUT_STANDALONE === "true"
       ? "standalone"
       : undefined,
-  // Fix workspace root detection warning for monorepo
-  outputFileTracingRoot: __dirname,
+  // Trace from the monorepo root so pnpm-hoisted deps (e.g. next/dist/compiled/*) ship in the Vercel function
+  outputFileTracingRoot: path.resolve(__dirname, "../.."),
   turbopack: {
     root: path.resolve(__dirname, "../.."),
   },
