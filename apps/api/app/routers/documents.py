@@ -5,7 +5,7 @@ import logging
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, UploadFile, status
 from sqlalchemy.orm import Session
@@ -16,8 +16,6 @@ from app.core.database import get_db
 from app.core.rate_limiter import check_search_rate_limit, check_upload_rate_limit
 from app.core.security import sanitize_filename
 from app.models.document import Document
-
-
 from app.models.document_chunk import DocumentChunk
 from app.models.project import Project
 from app.models.user import User
@@ -92,15 +90,14 @@ async def upload_document(
     settings = get_settings()
 
     # Enforce maximum documents per project quota
-    current_doc_count = (
-        db.query(Document)
-        .filter(Document.project_id == project.id)
-        .count()
-    )
+    current_doc_count = db.query(Document).filter(Document.project_id == project.id).count()
     if current_doc_count >= settings.max_documents_per_project:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Project has reached the maximum allowed limit of {settings.max_documents_per_project} documents.",
+            detail=(
+                "Project has reached the maximum allowed limit of "
+                f"{settings.max_documents_per_project} documents."
+            ),
         )
 
     original_filename = file.filename or "document.pdf"
@@ -125,7 +122,6 @@ async def upload_document(
     checksum = hashlib.sha256(content).hexdigest()
     doc_id = uuid.uuid4()
     storage_key = f"projects/{project.id}/documents/{doc_id}_{safe_filename}"
-
 
     # Upload original PDF to object storage
     storage.upload_file(
@@ -162,7 +158,8 @@ async def upload_document(
         if extraction_res.page_count and extraction_res.page_count > settings.max_document_pages:
             doc.extraction_status = "failed"
             doc.error_message = (
-                f"Document exceeds the maximum allowed limit of {settings.max_document_pages} pages "
+                f"Document exceeds the maximum allowed limit of {settings.max_document_pages} "
+                "pages "
                 f"(contains {extraction_res.page_count} pages)."
             )
         else:
@@ -186,7 +183,6 @@ async def upload_document(
                 logger.warning("Document processing failed for %s: %s", doc.id, proc_err)
                 doc.extraction_status = "ready"
                 doc.error_message = f"Text extracted but chunking/embedding failed: {proc_err}"
-
 
     except DocumentExtractionError as err:
         doc.extraction_status = "failed"
@@ -420,7 +416,6 @@ def search_project_documents(
 
         results = retrieval.search(**search_kwargs)
     except EmbeddingError as err:
-
         logger.error("Failed to generate embedding for query in project %s: %s", project.id, err)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
@@ -449,4 +444,3 @@ def search_project_documents(
         results=results,
         total_results=len(results),
     )
-

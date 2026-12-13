@@ -10,15 +10,20 @@ export function RecommendedSteps({ steps }: RecommendedStepsProps) {
   if (!steps || steps.length === 0) return null;
 
   return (
-    <ol className="space-y-2">
+    <div className="space-y-2">
       {steps.map((step, idx) => (
-        <li key={idx} className="flex items-start gap-2.5">
-          <span className="mt-px flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/[0.08] font-mono text-[10px] font-semibold text-foreground/85 shadow-[inset_0_1px_0_oklch(1_0_0/0.14),inset_0_0_0_1px_oklch(1_0_0/0.06)]">
+        <div
+          key={idx}
+          className="flex items-start gap-3 p-2.5 rounded-lg border border-border/40 bg-card/40 hover:bg-card/70 transition-colors"
+        >
+          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--accent-purple)]/15 text-[var(--accent-purple)] border border-[var(--accent-purple)]/30 text-[11px] font-mono font-bold mt-0.5">
             {idx + 1}
           </span>
-          <p className="text-xs leading-relaxed text-foreground/90">{step}</p>
-        </li>
+          <p className="text-xs sm:text-sm text-foreground/90 leading-relaxed">
+            {step}
+          </p>
+        </div>
       ))}
-    </ol>
+    </div>
   );
 }

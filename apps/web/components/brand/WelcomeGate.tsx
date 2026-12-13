@@ -34,7 +34,7 @@ function finishWelcome() {
   try {
     getSessionStorage()?.removeItem(WELCOME_STORAGE_KEY);
   } catch {
-    // Storage unavailable; nothing to clean up.
+    // Storage can be unavailable in restricted browser contexts.
   }
 }
 
@@ -44,21 +44,27 @@ export function WelcomeGate() {
 
   const scheduleFinish = React.useCallback((remainingMs: number) => {
     if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    // Fallback for when `animationend` never fires (e.g. backgrounded tab).
-    timerRef.current = window.setTimeout(finishWelcome, Math.max(0, remainingMs) + 150);
+    timerRef.current = window.setTimeout(
+      finishWelcome,
+      Math.max(0, remainingMs) + 150
+    );
   }, []);
 
-  React.useEffect(() => {
-    return () => {
+  React.useEffect(
+    () => () => {
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    };
-  }, []);
+    },
+    []
+  );
 
-  // Pick up an animation the boot script started before hydration.
   React.useEffect(() => {
     if (!document.documentElement.hasAttribute(WELCOME_ATTR)) return;
-    const start = playStartedAt(getSessionStorage()?.getItem(WELCOME_STORAGE_KEY) ?? null);
-    scheduleFinish(start === null ? WELCOME_TOTAL_MS : WELCOME_TOTAL_MS - (Date.now() - start));
+    const start = playStartedAt(
+      getSessionStorage()?.getItem(WELCOME_STORAGE_KEY) ?? null
+    );
+    scheduleFinish(
+      start === null ? WELCOME_TOTAL_MS : WELCOME_TOTAL_MS - (Date.now() - start)
+    );
   }, [scheduleFinish]);
 
   React.useEffect(() => {
@@ -73,14 +79,16 @@ export function WelcomeGate() {
         storage.setItem(WELCOME_STORAGE_KEY, WELCOME_PENDING);
         return;
       }
-      // Client-side sign-in (modal or in-app navigation): no reload, so the
-      // boot script never ran. Start playing right away.
+
       if (storage.getItem(WELCOME_STORAGE_KEY) !== WELCOME_PENDING) return;
       if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         storage.removeItem(WELCOME_STORAGE_KEY);
         return;
       }
-      storage.setItem(WELCOME_STORAGE_KEY, `${WELCOME_PLAY_PREFIX}${Date.now()}`);
+      storage.setItem(
+        WELCOME_STORAGE_KEY,
+        `${WELCOME_PLAY_PREFIX}${Date.now()}`
+      );
     } catch {
       return;
     }

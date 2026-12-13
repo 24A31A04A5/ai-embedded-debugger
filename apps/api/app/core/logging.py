@@ -6,7 +6,6 @@ import logging
 import sys
 from contextvars import ContextVar
 from datetime import UTC, datetime
-from typing import Any
 
 from app.core.security import sanitize_secrets
 

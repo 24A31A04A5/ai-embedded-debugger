@@ -1,367 +1,228 @@
 "use client";
 
-import React, {
-  forwardRef,
-  useCallback,
-  useEffect,
-  useId,
-  useImperativeHandle,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
-import hljs from "highlight.js";
-import "highlight.js/styles/github-dark.css";
-
-export type CursorPosition = {
-  line: number;
-  column: number;
-  selected: number;
-};
-
-export interface CodeEditorHandle {
-  focus: () => void;
-  revealPosition: (line: number, column?: number) => void;
-}
+import React, { useEffect, useRef, useState } from "react";
+import MonacoEditor, { type BeforeMount, type OnMount } from "@monaco-editor/react";
+import { useTheme } from "next-themes";
 
 interface CodeEditorProps {
   value: string;
   onChange: (val: string) => void;
   language?: string;
   placeholder?: string;
-  ariaLabel?: string;
-  lineNumbers?: boolean;
-  tabSize?: number;
-  onCursorChange?: (pos: CursorPosition) => void;
-  /** Changes whenever a different document is loaded into the editor. */
-  documentKey?: string;
-  className?: string;
+  readOnly?: boolean;
 }
 
-const LINE_HEIGHT = 20;
-const PAD_Y = 8;
-const PAD_X = 14;
-const MAX_HIGHLIGHT_CHARS = 250_000;
+// Map editor languages to Monaco languages
+const LANGUAGE_MAP: Record<string, string> = {
+  c: "c",
+  cpp: "cpp",
+  cc: "cpp",
+  h: "cpp",
+  hpp: "cpp",
+  ino: "cpp",
+  bash: "bash",
+  sh: "bash",
+  json: "json",
+  javascript: "javascript",
+  typescript: "typescript",
+  python: "python",
+  rust: "rust",
+  go: "go",
+  java: "java",
+  markdown: "markdown",
+  text: "plaintext",
+  plaintext: "plaintext",
+};
 
-function escapeHtml(text: string) {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
-}
-
-function highlight(text: string, language: string) {
-  if (text.length > MAX_HIGHLIGHT_CHARS || !hljs.getLanguage(language)) {
-    return escapeHtml(text);
-  }
-  try {
-    return hljs.highlight(text, { language, ignoreIllegals: true }).value;
-  } catch {
-    return escapeHtml(text);
-  }
-}
-
-function visualColumn(lineText: string, tabSize: number) {
-  let col = 0;
-  for (const ch of lineText) {
-    col = ch === "\t" ? col + tabSize - (col % tabSize) : col + 1;
-  }
-  return col;
-}
-
-export const CodeEditor = forwardRef<CodeEditorHandle, CodeEditorProps>(function CodeEditor(
-  {
-    value,
-    onChange,
-    language = "c",
-    placeholder = "",
-    ariaLabel = "Code editor",
-    lineNumbers = true,
-    tabSize = 4,
-    onCursorChange,
-    documentKey,
-    className = "",
+// Monaco editor options optimized for embedded debugging
+const MONACO_OPTIONS = {
+  fontSize: 13,
+  lineHeight: 24,
+  letterSpacing: 0,
+  tabSize: 2,
+  insertSpaces: true,
+  wordWrap: "on" as const,
+  minimap: {
+    enabled: false,
   },
-  ref
-) {
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const gutterRef = useRef<HTMLDivElement>(null);
-  const measureRef = useRef<HTMLSpanElement>(null);
-  const charWidthRef = useRef(7.8);
-  const tabMovesFocusRef = useRef(false);
-  const lastCursorRef = useRef<CursorPosition>({ line: 1, column: 1, selected: 0 });
-  const hintId = useId();
+  scrollBeyondLastLine: false,
+  folding: true,
+  foldingStrategy: "auto" as const,
+  lineNumbers: "on" as const,
+  lineNumbersMinChars: 3,
+  cursorBlinking: "smooth" as const,
+  cursorStyle: "line" as const,
+  smoothScrolling: true,
+  mouseWheelZoom: false,
+  automaticLayout: true,
+  overviewRulerBorder: false,
+  hideCursorInOverviewRuler: true,
+  padding: {
+    top: 10,
+    bottom: 10,
+  },
+  scrollbar: {
+    verticalScrollbarSize: 8,
+    horizontalScrollbarSize: 8,
+    useShadows: false,
+  },
+  quickSuggestions: {
+    other: true,
+    comments: false,
+    strings: false,
+  },
+  suggest: {
+    showKeywords: false,
+    showSnippets: false,
+  },
+  accessibilitySupport: "on" as const,
+  selectionHighlight: true,
+  renderLineHighlight: "line" as const,
+  codeLenses: false,
+};
 
-  const [activeLine, setActiveLine] = useState(1);
-  const [focused, setFocused] = useState(false);
+let themesRegistered = false;
 
-  // The DOM normalises CRLF to LF inside a textarea. Both layers must use the normalised text,
-  // otherwise React sees a value mismatch on every render and resets the caret.
-  const text = useMemo(() => value.replace(/\r\n?/g, "\n"), [value]);
-  const lineCount = useMemo(() => {
-    let n = 1;
-    for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) === 10) n++;
-    return n;
-  }, [text]);
-  const html = useMemo(() => highlight(text, language), [text, language]);
-  const gutterText = useMemo(
-    () => Array.from({ length: lineCount }, (_, i) => i + 1).join("\n"),
-    [lineCount]
-  );
-  const gutterDigits = Math.max(2, String(lineCount).length);
+const registerEmbedIQThemes: BeforeMount = (monaco) => {
+  if (themesRegistered) return;
+  themesRegistered = true;
 
-  useLayoutEffect(() => {
-    const measure = () => {
-      const el = measureRef.current;
-      if (el) charWidthRef.current = el.getBoundingClientRect().width / 32 || charWidthRef.current;
-    };
-    measure();
-    if (typeof document !== "undefined" && document.fonts) {
-      document.fonts.ready.then(measure).catch(() => {});
-    }
-  }, []);
-
-  const scrollCaretIntoView = useCallback((line: number, col: number) => {
-    const scroller = scrollRef.current;
-    if (!scroller) return;
-    const top = PAD_Y + (line - 1) * LINE_HEIGHT;
-    const bottom = top + LINE_HEIGHT;
-    if (top < scroller.scrollTop) scroller.scrollTop = top;
-    else if (bottom > scroller.scrollTop + scroller.clientHeight) {
-      scroller.scrollTop = bottom - scroller.clientHeight + PAD_Y;
-    }
-
-    const gw = gutterRef.current?.offsetWidth ?? 0;
-    const x = gw + PAD_X + col * charWidthRef.current;
-    const visibleLeft = scroller.scrollLeft + gw;
-    const visibleRight = scroller.scrollLeft + scroller.clientWidth;
-    if (x < visibleLeft + PAD_X) scroller.scrollLeft = Math.max(0, x - gw - PAD_X * 2);
-    else if (x > visibleRight - PAD_X) scroller.scrollLeft = x - scroller.clientWidth + PAD_X * 2;
-  }, []);
-
-  const reportCursor = useCallback(
-    (reveal: boolean) => {
-      const ta = textareaRef.current;
-      if (!ta) return;
-      const { selectionStart, selectionEnd, selectionDirection } = ta;
-      const head = selectionDirection === "backward" ? selectionStart : selectionEnd;
-      const before = ta.value.slice(0, head);
-      const lineStart = before.lastIndexOf("\n") + 1;
-      let line = 1;
-      for (let i = 0; i < lineStart; i++) if (before.charCodeAt(i) === 10) line++;
-      const col = visualColumn(before.slice(lineStart), tabSize);
-
-      const selected = Math.abs(selectionEnd - selectionStart);
-      const last = lastCursorRef.current;
-      if (last.line !== line || last.column !== col + 1 || last.selected !== selected) {
-        lastCursorRef.current = { line, column: col + 1, selected };
-        setActiveLine(line);
-        onCursorChange?.(lastCursorRef.current);
-        if (reveal) scrollCaretIntoView(line, col);
-      }
+  monaco.editor.defineTheme("embediq-light", {
+    base: "vs",
+    inherit: true,
+    rules: [
+      { token: "comment", foreground: "737373", fontStyle: "italic" },
+      { token: "keyword", foreground: "171717", fontStyle: "bold" },
+      { token: "type", foreground: "404040" },
+      { token: "string", foreground: "525252" },
+      { token: "number", foreground: "262626" },
+    ],
+    colors: {
+      "editor.background": "#ffffff",
+      "editor.foreground": "#171717",
+      "editorLineNumber.foreground": "#a3a3a3",
+      "editorLineNumber.activeForeground": "#171717",
+      "editor.lineHighlightBackground": "#f5f5f5",
+      "editor.lineHighlightBorder": "#00000000",
+      "editor.selectionBackground": "#e5e5e5",
+      "editorCursor.foreground": "#171717",
+      "editorGutter.background": "#ffffff",
+      "editorIndentGuide.background1": "#e5e5e5",
+      "editorIndentGuide.activeBackground1": "#a3a3a3",
     },
-    [onCursorChange, scrollCaretIntoView, tabSize]
-  );
+  });
+
+  monaco.editor.defineTheme("embediq-dark", {
+    base: "vs-dark",
+    inherit: true,
+    rules: [
+      { token: "comment", foreground: "737373", fontStyle: "italic" },
+      { token: "keyword", foreground: "f5f5f5", fontStyle: "bold" },
+      { token: "type", foreground: "d4d4d4" },
+      { token: "string", foreground: "a3a3a3" },
+      { token: "number", foreground: "e5e5e5" },
+    ],
+    colors: {
+      "editor.background": "#141414",
+      "editor.foreground": "#ededed",
+      "editorLineNumber.foreground": "#525252",
+      "editorLineNumber.activeForeground": "#e5e5e5",
+      "editor.lineHighlightBackground": "#1c1c1c",
+      "editor.lineHighlightBorder": "#00000000",
+      "editor.selectionBackground": "#333333",
+      "editorCursor.foreground": "#f5f5f5",
+      "editorGutter.background": "#141414",
+      "editorIndentGuide.background1": "#262626",
+      "editorIndentGuide.activeBackground1": "#525252",
+    },
+  });
+};
+
+export function CodeEditor({
+  value,
+  onChange,
+  language = "c",
+  placeholder = "",
+  readOnly = false,
+}: CodeEditorProps) {
+  const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
+  const [mounted, setMounted] = useState(false);
+  const { resolvedTheme } = useTheme();
 
   useEffect(() => {
-    const onSelectionChange = () => {
-      if (document.activeElement === textareaRef.current) {
-        setFocused(true);
-        reportCursor(true);
-      }
-    };
-    document.addEventListener("selectionchange", onSelectionChange);
-    return () => document.removeEventListener("selectionchange", onSelectionChange);
-  }, [reportCursor]);
+    setMounted(true);
+  }, []);
 
-  useImperativeHandle(
-    ref,
-    () => ({
-      focus: () => textareaRef.current?.focus(),
-      revealPosition: (line: number, column = 1) => {
-        const ta = textareaRef.current;
-        if (!ta) return;
-        const lines = ta.value.split("\n");
-        const targetLine = Math.min(Math.max(1, line), lines.length);
-        const colIndex = Math.min(Math.max(0, column - 1), lines[targetLine - 1].length);
-        let offset = colIndex;
-        for (let i = 0; i < targetLine - 1; i++) offset += lines[i].length + 1;
-        ta.focus({ preventScroll: true });
-        ta.setSelectionRange(offset, offset);
-        reportCursor(false);
-        scrollCaretIntoView(targetLine, visualColumn(lines[targetLine - 1].slice(0, colIndex), tabSize));
-      },
-    }),
-    [reportCursor, scrollCaretIntoView, tabSize]
-  );
+  const handleEditorDidMount: OnMount = (editor) => {
+    editorRef.current = editor;
+  };
 
-  // A new document starts at the top with the caret at 1:1.
-  useEffect(() => {
-    lastCursorRef.current = { line: 1, column: 1, selected: 0 };
-    setActiveLine(1);
-    onCursorChange?.(lastCursorRef.current);
-    textareaRef.current?.setSelectionRange(0, 0);
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = 0;
-      scrollRef.current.scrollLeft = 0;
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [documentKey]);
-
-  const insertAtSelection = (insert: string) => {
-    const ta = textareaRef.current;
-    if (!ta) return;
-    ta.focus();
-    const ok = typeof document.execCommand === "function" && document.execCommand("insertText", false, insert);
-    if (!ok) {
-      ta.setRangeText(insert, ta.selectionStart, ta.selectionEnd, "end");
-      onChange(ta.value);
+  const handleEditorChange = (newValue: string | undefined) => {
+    if (readOnly) return;
+    if (newValue !== undefined) {
+      onChange(newValue);
     }
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key === "Escape") {
-      tabMovesFocusRef.current = true;
-      return;
-    }
-    if (e.key === "Tab" && !e.shiftKey && !e.altKey && !e.ctrlKey && !e.metaKey) {
-      if (tabMovesFocusRef.current) {
-        tabMovesFocusRef.current = false;
-        return;
-      }
-      e.preventDefault();
-      const ta = e.currentTarget;
-      const lineStart = ta.value.lastIndexOf("\n", ta.selectionStart - 1) + 1;
-      const col = visualColumn(ta.value.slice(lineStart, ta.selectionStart), tabSize);
-      insertAtSelection(" ".repeat(tabSize - (col % tabSize)));
-      return;
-    }
-    tabMovesFocusRef.current = false;
-  };
+  const fontFamily =
+    "var(--font-geist-mono), 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace";
+  const monacoTheme = resolvedTheme === "dark" ? "embediq-dark" : "embediq-light";
 
-  const handleScroll = () => {
-    // The textarea is sized to its content; any internal scroll would desync it from the display layer.
-    const ta = textareaRef.current;
-    if (ta && (ta.scrollTop !== 0 || ta.scrollLeft !== 0)) {
-      ta.scrollTop = 0;
-      ta.scrollLeft = 0;
-    }
-  };
-
-  return (
-    <div className={`relative flex-1 min-h-0 min-w-0 bg-ide-editor ${className}`}>
-      <div ref={scrollRef} className="ide-scroll absolute inset-0 overflow-auto overscroll-contain">
-        <div className="relative flex min-h-full w-max min-w-full">
-          {lineNumbers && (
-            <div
-              ref={gutterRef}
-              aria-hidden="true"
-              className="sticky left-0 z-20 shrink-0 select-none border-r border-ide-border-subtle bg-ide-gutter"
-            >
-              <pre
-                className="code-editor-layer relative text-muted-foreground/45"
-                style={{
-                  paddingLeft: 16,
-                  paddingRight: 12,
-                  paddingBottom: PAD_Y + LINE_HEIGHT * 4,
-                  textAlign: "right",
-                  minWidth: `calc(${gutterDigits}ch + 28px)`,
-                }}
-              >
-                {gutterText}
-              </pre>
-              <span
-                className="code-editor-layer pointer-events-none absolute right-0 text-right text-foreground/85"
-                style={{
-                  top: PAD_Y + (activeLine - 1) * LINE_HEIGHT,
-                  padding: 0,
-                  paddingRight: 12,
-                  display: activeLine <= lineCount ? "block" : "none",
-                }}
-              >
-                {activeLine}
-              </span>
-            </div>
-          )}
-
-          <div className="relative flex-1">
-            {text.length > 0 && (
-              <div
-                aria-hidden="true"
-                className={`pointer-events-none absolute left-0 right-0 ${
-                  focused ? "bg-ide-active-line border-y border-white/[0.04]" : "bg-transparent"
-                }`}
-                style={{ top: PAD_Y + (activeLine - 1) * LINE_HEIGHT, height: LINE_HEIGHT }}
-              />
-            )}
-
+  if (!mounted) {
+    return (
+      <div className="relative flex-1 w-full min-h-0 overflow-hidden bg-background font-mono text-[13px] leading-6">
+        <div className="absolute inset-0 flex min-h-0 overflow-hidden">
+          <div
+            aria-hidden="true"
+            className="h-full shrink-0 overflow-hidden border-r border-border/60 bg-muted/40 px-3 py-4 text-right text-[11px] leading-6 tracking-tight text-muted-foreground/45 select-none"
+            style={{ fontFamily: "var(--font-geist-mono)" }}
+          />
+          <div className="relative min-w-0 flex-1 overflow-hidden p-3">
             <pre
-              aria-hidden="true"
-              className="code-editor-layer pointer-events-none relative z-[1] text-[#d4d7dd]"
-              style={{ paddingRight: PAD_X + 48, paddingBottom: PAD_Y + LINE_HEIGHT * 4 }}
+              className="w-full h-full resize-none bg-transparent font-mono text-[13px] leading-6 tracking-normal tab-size-2 outline-none whitespace-pre-wrap"
+              style={{
+                fontFamily: "var(--font-geist-mono)",
+                fontSize: "13px",
+                lineHeight: "24px",
+                letterSpacing: "normal",
+                color: "var(--foreground)",
+              }}
             >
-              <code
-                className={`language-${language}`}
-                dangerouslySetInnerHTML={{ __html: html + (text.endsWith("\n") || text === "" ? " " : "") }}
-              />
+              {value || placeholder || "Code preview will appear here after hydration..."}
             </pre>
-
-            <textarea
-              ref={textareaRef}
-              className="code-editor-layer absolute inset-0 z-[2] h-full w-full resize-none overflow-hidden bg-transparent text-transparent caret-[#e6e6e6] outline-none placeholder:text-muted-foreground/40 selection:bg-[oklch(0.62_0.14_158/0.4)] selection:text-transparent"
-              style={{ WebkitTextFillColor: "transparent" }}
-              value={text}
-              onChange={(e) => onChange(e.target.value)}
-              onSelect={() => reportCursor(true)}
-              onKeyUp={() => reportCursor(true)}
-              onMouseUp={() => reportCursor(false)}
-              onKeyDown={handleKeyDown}
-              onScroll={handleScroll}
-              onFocus={() => {
-                setFocused(true);
-                reportCursor(false);
-              }}
-              onBlur={() => {
-                setFocused(false);
-                tabMovesFocusRef.current = false;
-              }}
-              placeholder={placeholder}
-              aria-label={ariaLabel}
-              aria-describedby={hintId}
-              aria-multiline="true"
-              spellCheck={false}
-              autoCorrect="off"
-              autoCapitalize="off"
-              autoComplete="off"
-              data-gramm="false"
-              data-enable-grammarly="false"
-              wrap="off"
-            />
           </div>
         </div>
-
-        <span
-          ref={measureRef}
-          aria-hidden="true"
-          className="code-editor-layer pointer-events-none invisible absolute left-0 top-0"
-          style={{ padding: 0 }}
-        >
-          {"0".repeat(32)}
-        </span>
       </div>
+    );
+  }
 
-      <div
-        aria-hidden="true"
-        className={`pointer-events-none absolute inset-0 z-30 transition-shadow duration-150 ${
-          focused ? "shadow-[inset_0_0_0_1px_oklch(0.72_0.16_158/0.5)]" : ""
-        }`}
+  return (
+    <div className="relative flex-1 w-full min-h-0 overflow-hidden bg-background font-mono text-[13px] leading-6">
+      {!value && placeholder && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute left-14 right-4 top-2.5 z-10 select-none font-mono text-[12px] leading-6 text-muted-foreground/55 whitespace-pre-wrap"
+          style={{ fontFamily }}
+        >
+          {placeholder}
+        </div>
+      )}
+      <MonacoEditor
+        height="100%"
+        width="100%"
+        theme={monacoTheme}
+        value={value ?? ""}
+        language={LANGUAGE_MAP[language.toLowerCase()] || "plaintext"}
+        beforeMount={registerEmbedIQThemes}
+        onMount={handleEditorDidMount}
+        onChange={handleEditorChange}
+        options={{
+          ...MONACO_OPTIONS,
+          fontFamily,
+          readOnly,
+          domReadOnly: readOnly,
+        }}
       />
-
-      <span id={hintId} className="sr-only">
-        Tab inserts indentation. Press Escape, then Tab, to move focus out of the editor.
-      </span>
     </div>
   );
-});
+}

@@ -1,223 +1,124 @@
 "use client";
 
-import React, { useState } from "react";
-import { Check, ChevronRight, Copy, FileCode, History, RotateCcw, X } from "lucide-react";
+import React from "react";
+import { FileCode } from "lucide-react";
 
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
-import {
-  CodeEditor,
-  type CodeEditorHandle,
-  type CursorPosition,
-} from "@/components/CodeEditor";
-import { getLanguageInfo, type EditorTab } from "./editor-utils";
+import { CodeEditor } from "@/components/CodeEditor";
+
+export interface EditorFileTab {
+  id: string;
+  filename: string;
+}
 
 interface CodeWorkspaceProps {
   value: string;
   onChange: (v: string) => void;
-  tabs: EditorTab[];
-  activeTabId: string | null;
-  onSelectTab?: (id: string) => void;
-  onCloseTab?: (id: string) => void;
+  activeFileName?: string;
   onClear?: () => void;
-  projectName?: string;
-  onCursorChange?: (pos: CursorPosition) => void;
-  editorRef?: React.Ref<CodeEditorHandle>;
   className?: string;
-}
-
-const UNTITLED: EditorTab = { id: "", name: "Untitled", kind: "scratch" };
-
-function TabIcon({ tab }: { tab: EditorTab }) {
-  if (tab.kind === "session") {
-    return <History className="lg-white h-3.5 w-3.5 shrink-0" />;
-  }
-  const ext = tab.name.split(".").pop()?.toLowerCase();
-  const color =
-    ext === "h" || ext === "hpp" || ext === "ino" ? "lg-white" : "lg-green";
-  return <FileCode className={`h-3.5 w-3.5 shrink-0 ${color}`} />;
+  canUndo?: boolean;
+  canRedo?: boolean;
+  onUndo?: () => void;
+  onRedo?: () => void;
+  onAnalyze?: () => void;
+  isAnalyzing?: boolean;
+  canAnalyze?: boolean;
+  analyzeDisabledReason?: string;
+  onOpenFiles?: () => void;
+  language?: string;
+  onPreviewFix?: () => void;
+  canPreviewFix?: boolean;
+  onApplyFix?: () => void;
+  canApplyFix?: boolean;
+  onRevert?: () => void;
+  canRevert?: boolean;
+  onExportPatch?: () => void;
+  canExportPatch?: boolean;
+  onToggleDiagnostics?: () => void;
+  openFiles?: EditorFileTab[];
+  selectedFileId?: string | null;
+  onSelectOpenFile?: (id: string) => void;
+  isDirty?: boolean;
 }
 
 export function CodeWorkspace({
   value,
   onChange,
-  tabs,
-  activeTabId,
-  onSelectTab,
-  onCloseTab,
-  onClear,
-  projectName,
-  onCursorChange,
-  editorRef,
+  activeFileName = "untitled",
   className = "",
+  language = "c",
+  openFiles = [],
+  selectedFileId,
+  onSelectOpenFile,
+  isDirty = false,
 }: CodeWorkspaceProps) {
-  const [copied, setCopied] = useState(false);
-  const [cleared, setCleared] = useState(false);
-
-  const visibleTabs = activeTabId === null ? [...tabs, UNTITLED] : tabs;
-  const activeTab = visibleTabs.find((t) => (t.id || null) === activeTabId) ?? UNTITLED;
-  const language = getLanguageInfo(activeTab.kind === "file" ? activeTab.name : null);
-
-  const handleCopy = async () => {
-    if (!value) return;
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch (e) {
-      console.error("Failed to copy code", e);
+  const lineCount = value ? value.split("\n").length : 0;
+  const rawTabs = openFiles.length
+    ? openFiles
+    : activeFileName
+      ? [{ id: selectedFileId ?? "active", filename: activeFileName }]
+      : [];
+  const tabs = React.useMemo(() => {
+    const byFilename = new Map<string, EditorFileTab>();
+    for (const tab of rawTabs) {
+      const existing = byFilename.get(tab.filename);
+      if (!existing || tab.id === selectedFileId) {
+        byFilename.set(tab.filename, tab);
+      }
     }
-  };
-
-  const handleClear = () => {
-    if (!onClear) return;
-    onClear();
-    setCleared(true);
-    setTimeout(() => setCleared(false), 1500);
-  };
-
-  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
-    const buttons = Array.from(
-      e.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')
-    );
-    const idx = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    if (idx === -1) return;
-    e.preventDefault();
-    const next = buttons[(idx + (e.key === "ArrowRight" ? 1 : -1) + buttons.length) % buttons.length];
-    next.focus();
-    next.click();
-  };
+    return Array.from(byFilename.values());
+  }, [rawTabs, selectedFileId]);
 
   return (
-    <section
-      aria-label="Code editor"
-      className={`flex h-full min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden ${className}`}
+    <div
+      id="workspace-code-editor"
+      className={`relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background ${className}`}
     >
-      {/* Tab strip */}
-      <div className="flex h-12 lg:h-11 shrink-0 items-center gap-2 px-2 select-none">
-        <div
-          role="tablist"
-          aria-label="Open editors"
-          className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          onKeyDown={handleTabKeyDown}
-        >
-          {visibleTabs.map((tab) => {
-            const isActive = tab === activeTab;
+      <div className="flex h-9 shrink-0 items-end gap-0 overflow-x-auto border-b border-border bg-muted/50 px-1">
+        {tabs.length === 0 ? (
+          <div className="mb-px flex h-8 items-center px-3 text-xs text-muted-foreground">No file open</div>
+        ) : (
+          tabs.map((file) => {
+            const active = openFiles.length
+              ? file.id === selectedFileId
+              : file.filename === activeFileName;
             return (
-              <div
-                key={tab.id || "untitled"}
-                className={`group relative flex h-10 lg:h-8 shrink-0 items-center rounded-full ${
-                  isActive ? "lg-chip-active text-foreground" : "lg-ghost text-muted-foreground hover:text-foreground/90"
+              <button
+                key={file.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => onSelectOpenFile?.(file.id)}
+                className={`mb-px flex h-8 max-w-[220px] items-center gap-1.5 border border-b-0 px-3 text-xs transition-colors ${
+                  active
+                    ? "rounded-t-md border-border bg-background font-medium text-foreground"
+                    : "border-transparent text-muted-foreground hover:text-foreground"
                 }`}
               >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={isActive}
-                  tabIndex={isActive ? 0 : -1}
-                  onClick={() => tab.id && onSelectTab?.(tab.id)}
-                  className="flex h-full items-center gap-1.5 rounded-full pl-3 pr-1.5 font-mono text-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--accent-purple)]/60"
-                  title={tab.modified ? `${tab.name} (modified in editor, not saved to project)` : tab.name}
-                >
-                  <TabIcon tab={tab} />
-                  <span className={`max-w-[160px] truncate ${tab.kind === "scratch" ? "italic" : ""}`}>
-                    {tab.name}
-                  </span>
-                </button>
-                {tab.id && onCloseTab ? (
-                  <button
-                    type="button"
-                    onClick={() => onCloseTab(tab.id)}
-                    aria-label={`Close ${tab.name}`}
-                    className="relative mr-1.5 flex h-8 w-8 lg:h-5 lg:w-5 items-center justify-center rounded-full text-muted-foreground hover:bg-white/15 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60"
-                  >
-                    {tab.modified && (
-                      <span
-                        aria-hidden="true"
-                        className="h-2 w-2 rounded-full bg-foreground/70 group-hover:hidden"
-                      />
-                    )}
-                    <X
-                      className={`h-3.5 w-3.5 ${
-                        tab.modified ? "hidden group-hover:block" : isActive ? "" : "lg:opacity-0 lg:group-hover:opacity-100"
-                      }`}
-                    />
-                  </button>
-                ) : (
-                  <span className="w-2" />
+                <FileCode className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">{file.filename}</span>
+                {active && isDirty && (
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-foreground" aria-label="Unsaved changes" />
                 )}
-              </div>
+              </button>
             );
-          })}
-        </div>
-
-        {/* Editor actions */}
-        <div className="flex shrink-0 items-center gap-1">
-          {value && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  onClick={handleCopy}
-                  aria-label="Copy source code"
-                  className={`lg-chip flex h-10 w-10 lg:h-8 lg:w-8 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60 ${
-                    copied ? "text-[var(--color-emerald)]" : "text-muted-foreground hover:text-foreground"
-                  }`}
-                >
-                  {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">{copied ? "Copied to clipboard" : "Copy source code"}</TooltipContent>
-            </Tooltip>
-          )}
-          {value && onClear && (
-            <Tooltip>
-              <TooltipTrigger asChild>
-                <button
-                  type="button"
-                  onClick={handleClear}
-                  aria-label="Clear code editor"
-                  className={`lg-chip flex h-10 w-10 lg:h-8 lg:w-8 items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent-purple)]/60 ${
-                    cleared ? "text-[var(--color-warning-amber)]" : "text-muted-foreground hover:text-[var(--color-error-red)]"
-                  }`}
-                >
-                  {cleared ? <Check className="h-3.5 w-3.5" /> : <RotateCcw className="h-3.5 w-3.5" />}
-                </button>
-              </TooltipTrigger>
-              <TooltipContent side="bottom">{cleared ? "Editor cleared" : "Clear editor contents"}</TooltipContent>
-            </Tooltip>
-          )}
-        </div>
-      </div>
-
-      {/* Breadcrumbs */}
-      <div className="flex h-7 shrink-0 items-center gap-1 overflow-hidden px-4 font-mono text-[11px] text-muted-foreground/80 select-none">
-        {projectName && (
-          <>
-            <span className="truncate">{projectName}</span>
-            <ChevronRight className="h-3 w-3 shrink-0 text-muted-foreground/50" />
-          </>
+          })
         )}
-        <span className="truncate text-foreground/80">{activeTab.name}</span>
-        <span className="ml-auto shrink-0 pl-3 text-muted-foreground/70">{language.label}</span>
+        {lineCount > 0 && (
+          <span className="mb-2 ml-auto hidden shrink-0 pr-2 font-mono text-[10px] text-muted-foreground sm:inline">
+            {lineCount} lines
+          </span>
+        )}
       </div>
 
-      <div className="lg-well mx-2 mb-2 flex min-h-0 flex-1 flex-col">
+      <div className="relative flex min-h-0 flex-1 overflow-hidden bg-background">
         <CodeEditor
-          ref={editorRef}
           value={value}
           onChange={onChange}
-          language={language.id}
-          documentKey={activeTab.id || "untitled"}
-          onCursorChange={onCursorChange}
-          ariaLabel={`Source editor: ${activeTab.name}`}
-          placeholder="Paste C/C++ firmware source here, or open a file from the Explorer…"
+          language={language}
+          placeholder="Open a source file from the explorer, or upload one from File."
         />
       </div>
-    </section>
+    </div>
   );
 }

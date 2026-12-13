@@ -84,7 +84,7 @@ class DocumentProcessingService:
         # 3. Persist
         now = datetime.now(UTC)
         db_chunks: list[DocumentChunk] = []
-        for raw, emb in zip(raw_chunks, embeddings):
+        for raw, emb in zip(raw_chunks, embeddings, strict=False):
             chunk = DocumentChunk(
                 id=uuid.uuid4(),
                 document_id=document.id,

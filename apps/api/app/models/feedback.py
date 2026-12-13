@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import DateTime, ForeignKey, Integer, Text, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -50,6 +50,4 @@ class Feedback(Base):
     )
 
     user: Mapped[User] = relationship("User", back_populates="feedbacks")
-    session: Mapped[DebugSession] = relationship(
-        "DebugSession", back_populates="feedbacks"
-    )
+    session: Mapped[DebugSession] = relationship("DebugSession", back_populates="feedbacks")

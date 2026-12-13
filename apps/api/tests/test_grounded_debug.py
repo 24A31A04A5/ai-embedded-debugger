@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import uuid
 from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
@@ -14,9 +13,7 @@ from app.ai.gemini import analyze_debugging_context
 from app.core.auth import get_current_user
 from app.core.database import get_db
 from app.main import app
-from app.models.debug_message import DebugMessage
 from app.models.debug_session import DebugSession
-from app.models.document_chunk import DocumentChunk
 from app.models.project import Project
 from app.models.user import User
 from app.schemas.context import (
@@ -24,12 +21,10 @@ from app.schemas.context import (
     DocumentContext,
     ProjectContext,
 )
-from app.schemas.debug import DebugRequest, DebugResponse, DocumentCitation, LikelyCause
+from app.schemas.debug import DebugResponse, DocumentCitation, LikelyCause
 from app.schemas.document import DocumentSearchResultItem
 from app.services.context_assembly import ContextAssemblyService
 from app.services.retrieval import DocumentRetrievalService
-from app.services.storage import BaseStorageService, get_storage_service
-
 
 # ---------------------------------------------------------------------------
 # Fixtures
@@ -87,7 +82,8 @@ def other_project(other_user: User) -> Project:
 MOCK_GROUNDED_RESPONSE = DebugResponse(
     problem_observed="I2C pull-up resistor missing for ESP32 GPIO21/22",
     evidence_used=[
-        "ESP32 Technical Reference Manual (p.45): GPIO21/22 do not have internal pull-ups enabled by default in open-drain mode",
+        "ESP32 Technical Reference Manual (p.45): GPIO21/22 do not have internal pull-ups "
+        "enabled by default in open-drain mode",
         "Serial log: ESP_ERR_TIMEOUT on i2c_master_write",
     ],
     likely_causes=[
@@ -102,7 +98,9 @@ MOCK_GROUNDED_RESPONSE = DebugResponse(
     ],
     proposed_fix="Add external pull-ups or enable internal weak pull-ups in code (gpio_pullup_en).",
     corrected_code="gpio_pullup_en(GPIO_NUM_21);\ngpio_pullup_en(GPIO_NUM_22);",
-    risks_limitations="Internal pull-ups (~45kΩ) may be too weak for high-speed I2C modes (>100kHz).",
+    risks_limitations=(
+        "Internal pull-ups (~45kΩ) may be too weak for high-speed I2C modes (>100kHz)."
+    ),
     follow_up_required=None,
     datasheet_citations=[
         DocumentCitation(
@@ -110,11 +108,19 @@ MOCK_GROUNDED_RESPONSE = DebugResponse(
             document_id=str(uuid.uuid4()),
             document_name="esp32_technical_reference.pdf",
             page_number=45,
-            relevant_snippet="GPIO21 and GPIO22 require external pull-up resistors for reliable I2C communication at standard bus speeds.",
-            relevance_explanation="Explains why I2C master write times out without pull-up resistance.",
+            relevant_snippet=(
+                "GPIO21 and GPIO22 require external pull-up resistors for reliable "
+                "I2C communication at standard bus speeds."
+            ),
+            relevance_explanation=(
+                "Explains why I2C master write times out without pull-up resistance."
+            ),
         )
     ],
-    grounded_summary="ESP32 I2C pins require pull-up resistors (typically 4.7kΩ to 3.3V) for open-drain bus operation.",
+    grounded_summary=(
+        "ESP32 I2C pins require pull-up resistors (typically 4.7kΩ to 3.3V) for "
+        "open-drain bus operation."
+    ),
 )
 
 
@@ -137,7 +143,7 @@ class TestGroundedContextAssembly:
         mock_retrieval = MagicMock(spec=DocumentRetrievalService)
         chunk_uuid = uuid.uuid4()
         doc_uuid = uuid.uuid4()
-        mock_retrieval.search.return_value = [
+        mock_retrieval.search_hybrid.return_value = [
             DocumentSearchResultItem(
                 chunk_id=chunk_uuid,
                 document_id=doc_uuid,
@@ -184,7 +190,7 @@ class TestGroundedContextAssembly:
         mock_db.query.return_value.filter.return_value.first.return_value = mock_project
 
         mock_retrieval = MagicMock(spec=DocumentRetrievalService)
-        mock_retrieval.search.return_value = []
+        mock_retrieval.search_hybrid.return_value = []
 
         svc = ContextAssemblyService(db=mock_db)
         context = svc.assemble_context(
@@ -208,7 +214,7 @@ class TestGroundedContextAssembly:
         mock_db.query.return_value.filter.return_value.first.return_value = mock_project
 
         mock_retrieval = MagicMock(spec=DocumentRetrievalService)
-        mock_retrieval.search.side_effect = RuntimeError("Embedding service unavailable")
+        mock_retrieval.search_hybrid.side_effect = RuntimeError("Embedding service unavailable")
 
         svc = ContextAssemblyService(db=mock_db)
         context = svc.assemble_context(
@@ -230,7 +236,7 @@ class TestGroundedContextAssembly:
         mock_db.query.return_value.filter.return_value.first.return_value = mock_project
 
         mock_retrieval = MagicMock(spec=DocumentRetrievalService)
-        mock_retrieval.search.return_value = []
+        mock_retrieval.search_hybrid.return_value = []
 
         selected_doc = uuid.uuid4()
         svc = ContextAssemblyService(db=mock_db)
@@ -242,12 +248,13 @@ class TestGroundedContextAssembly:
             retrieval_service=mock_retrieval,
         )
 
-        mock_retrieval.search.assert_called_once_with(
+        mock_retrieval.search_hybrid.assert_called_once_with(
             project_id=mock_project.id,
             query="Check timing constraints",
             top_k=5,
             similarity_threshold=0.0,
             document_ids=[selected_doc],
+            include_bm25=True,
         )
 
 
@@ -345,7 +352,10 @@ class TestGroundedDebugEndpoints:
                 assert data["problem_observed"] == MOCK_GROUNDED_RESPONSE.problem_observed
                 assert data["datasheet_citations"] is not None
                 assert len(data["datasheet_citations"]) == 1
-                assert "esp32_technical_reference.pdf" in data["datasheet_citations"][0]["document_name"]
+                assert (
+                    "esp32_technical_reference.pdf"
+                    in data["datasheet_citations"][0]["document_name"]
+                )
                 assert data["grounded_summary"] is not None
                 assert mock_ai.called
             finally:
@@ -419,27 +429,49 @@ class TestGroundedDebugEndpoints:
         self,
         mock_user: User,
         mock_project: Project,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
-        """API key/secret leaks are prevented when Gemini fails."""
+        """Provider diagnostics retain useful detail but redact credentials and source."""
         mock_db = MagicMock()
         mock_db.query.return_value.filter.return_value.first.return_value = mock_project
 
         app.dependency_overrides[get_current_user] = lambda: mock_user
         app.dependency_overrides[get_db] = lambda: mock_db
 
-        with patch(
-            "app.routers.debug.analyze_debugging_context",
-            side_effect=RuntimeError("Invalid api_key=SECRET_KEY_12345 provided"),
+        mock_context = AssembledDebugContext(
+            project=ProjectContext(
+                project_id=mock_project.id,
+                project_name=mock_project.name,
+            ),
+            user_question="Test query",
+            firmware_code="PRIVATE_FIRMWARE_123",
+        )
+        with (
+            patch("app.routers.debug.ContextAssemblyService") as context_service,
+            patch(
+                "app.routers.debug.analyze_debugging_context",
+                side_effect=RuntimeError(
+                    "Model not found for api_key=SECRET_KEY_12345 while handling "
+                    "PRIVATE_FIRMWARE_123"
+                ),
+            ),
         ):
+            context_service.return_value.assemble_context.return_value = mock_context
             client = TestClient(app)
             try:
                 response = client.post(
                     f"/v1/projects/{mock_project.id}/debug",
-                    json={"user_question": "Test query"},
+                    json={
+                        "user_question": "Test query",
+                        "firmware_code": "PRIVATE_FIRMWARE_123",
+                    },
                 )
                 assert response.status_code == 500
                 detail = response.json()["detail"]
-                assert "SECRET_KEY_12345" not in detail
-                assert "AI Analysis failed" in detail
+                assert detail["code"] == "AI_MODEL_UNAVAILABLE"
+                assert "Verify the model name" in detail["message"]
+                assert "Model not found" in caplog.text
+                assert "SECRET_KEY_12345" not in caplog.text
+                assert "PRIVATE_FIRMWARE_123" not in caplog.text
             finally:
                 app.dependency_overrides.clear()

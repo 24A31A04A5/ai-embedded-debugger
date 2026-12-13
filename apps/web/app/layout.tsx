@@ -21,10 +21,12 @@ const inter = Inter({
 });
 
 export const metadata: Metadata = {
-  title: "AI Embedded Debugger — AI-Powered Debugging for Embedded Developers",
+  applicationName: "EmbedIQ",
+  title: "EmbedIQ | AI-Powered Embedded Development & Debugging",
   description:
-    "Debug C/C++ firmware faster with AI-powered compiler error analysis, serial log diagnosis, and evidence-aware fixes. Built for embedded developers and students.",
+    "AI-Powered Embedded Development & Debugging. Intelligence Behind Every Circuit. Analyze C/C++ firmware, compiler output, and serial logs with evidence-aware fixes.",
   keywords: [
+    "EmbedIQ",
     "embedded debugging",
     "firmware debugger",
     "C/C++ debugging",
@@ -38,18 +40,45 @@ export const metadata: Metadata = {
     "STM32",
   ],
   openGraph: {
-    title: "AI Embedded Debugger",
+    title: "EmbedIQ",
+    siteName: "EmbedIQ",
     description:
-      "AI-powered debugging for embedded developers. Analyze compiler errors, serial logs, and get evidence-aware diagnosis.",
+      "Intelligence Behind Every Circuit. AI-powered embedded development and debugging with evidence-aware firmware analysis.",
     type: "website",
+  },
+  icons: {
+    icon: [
+      {
+        url: "/brand/embediq-icon.png",
+        type: "image/png",
+        sizes: "256x256",
+        media: "(prefers-color-scheme: light)",
+      },
+      {
+        url: "/brand/embediq-icon-dark.png",
+        type: "image/png",
+        sizes: "256x256",
+        media: "(prefers-color-scheme: dark)",
+      },
+    ],
+    apple: {
+      url: "/brand/embediq-icon.png",
+      type: "image/png",
+      sizes: "256x256",
+    },
   },
 };
 
 import { ClerkProvider } from "@clerk/nextjs";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { ThemeProvider } from "@/components/ui/theme-provider";
 import { WelcomeGate } from "@/components/brand/WelcomeGate";
+import { ThemeFavicon } from "@/components/brand/ThemeFavicon";
 import { welcomeBootScript } from "@/components/brand/welcome-boot";
-import { clerkAppearance } from "@/lib/clerk-appearance";
+
+// Force dynamic rendering - this layout wraps client components with providers
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export default function RootLayout({
   children,
@@ -57,28 +86,36 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <ClerkProvider appearance={clerkAppearance} signInUrl="/sign-in" signUpUrl="/sign-up">
-      <html lang="en" className="dark" suppressHydrationWarning>
+    <ClerkProvider
+      signInUrl="/sign-in"
+      signUpUrl="/sign-up"
+      localization={{
+        signIn: {
+          start: {
+            title: "Sign in to EmbedIQ",
+            subtitle: "Welcome back! Please sign in to continue.",
+          },
+        },
+        signUp: {
+          start: {
+            title: "Create your EmbedIQ account",
+            subtitle: "Get started with EmbedIQ.",
+          },
+        },
+      }}
+    >
+      <html lang="en" suppressHydrationWarning>
         <body
-          className={`${geistSans.variable} ${geistMono.variable} ${inter.variable} font-sans min-h-screen bg-background text-foreground antialiased selection:bg-[var(--accent-purple)]/30 selection:text-white relative`}
+          className={`${geistSans.variable} ${geistMono.variable} ${inter.variable} font-sans min-h-screen bg-background text-foreground antialiased`}
         >
-          <script dangerouslySetInnerHTML={{ __html: welcomeBootScript }} />
-          <WelcomeGate />
-
-          {/* Ambient atmospheric glow in top background */}
-          <div
-            className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
-            aria-hidden="true"
-          >
-            <div className="absolute -top-40 left-1/2 h-[500px] w-[800px] -translate-x-1/2 rounded-full bg-[radial-gradient(circle_at_center,oklch(0.62_0.16_158/0.12)_0%,oklch(0.96_0.01_155/0.04)_40%,transparent_70%)] blur-3xl" />
-            <div className="absolute -top-20 -right-20 h-[350px] w-[350px] rounded-full bg-[radial-gradient(circle_at_center,oklch(0.9_0.02_155/0.06)_0%,transparent_70%)] blur-3xl" />
-          </div>
-
-          <TooltipProvider delayDuration={200}>
-            <div className="relative z-10 flex min-h-screen flex-col">
-              {children}
-            </div>
-          </TooltipProvider>
+          <ThemeProvider attribute="class" defaultTheme="dark" enableSystem={false}>
+            <script dangerouslySetInnerHTML={{ __html: welcomeBootScript }} />
+            <WelcomeGate />
+            <ThemeFavicon />
+            <TooltipProvider delayDuration={200}>
+              <div className="flex min-h-screen flex-col">{children}</div>
+            </TooltipProvider>
+          </ThemeProvider>
         </body>
       </html>
     </ClerkProvider>

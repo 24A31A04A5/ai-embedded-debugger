@@ -8,6 +8,7 @@ from app.models.document_chunk import DocumentChunk
 from app.models.feedback import Feedback
 from app.models.project import Project
 from app.models.project_file import ProjectFile
+from app.models.stored_object import StoredObject
 from app.models.user import User
 
 __all__ = [
@@ -19,6 +20,6 @@ __all__ = [
     "Feedback",
     "Project",
     "ProjectFile",
+    "StoredObject",
     "User",
 ]
-

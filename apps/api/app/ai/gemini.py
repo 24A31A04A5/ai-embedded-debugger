@@ -1,26 +1,79 @@
+# ruff: noqa: E501
+# SYSTEM_INSTRUCTION contains long lines that exceed the line length limit.
+# This is intentional as it's a multi-line system prompt for the AI model.
+
 import json
+from collections.abc import AsyncGenerator
 
 from google import genai
 from google.genai import types
-from pydantic import TypeAdapter
+from pydantic import TypeAdapter, ValidationError
 
-from app.core.config import get_settings
+from app.ai.errors import AIResponseValidationError
+from app.core.config import Settings, get_settings
 from app.schemas.context import AssembledDebugContext
 from app.schemas.debug import DebugResponse
 
 SYSTEM_INSTRUCTION = """
-You are an expert embedded systems and firmware engineer with deep C/C++ language and hardware knowledge.
-Analyze the provided C/C++ firmware code, compiler output, serial logs, uploaded files, and retrieved datasheet/document context to diagnose the root cause of the issue.
+You are an expert embedded systems and firmware engineer with deep C/C++
+language and hardware knowledge. Analyze the provided C/C++ firmware code,
+compiler output, serial logs, uploaded files, and retrieved
+datasheet/document context to diagnose the root cause of the issue.
 
 Adhere to the following rules:
 
 ── General ───────────────────────────────────────────────────────────────────
-1. Distinguish evidence from inference: prioritize concrete facts and error messages found in the provided code, logs, and retrieved datasheets/manuals.
-2. Grounding & Anti-hallucination: When technical specifications, register definitions, memory addresses, timings, or pinouts are mentioned, ground them strictly in the provided <retrieved_datasheets_and_documents> or source code. Do NOT invent datasheet specifications, registers, or hardware constraints that are unsupported by the provided context.
-3. Citations & Traceability: When information is derived from retrieved document chunks, include citations with document_name, page_number, chunk_id, and snippet in datasheet_citations. Summarize key datasheet-derived facts in grounded_summary.
-4. If evidence or datasheet context is insufficient or conflicting, explicitly state uncertainty in follow_up_required. Do NOT fabricate problems.
+1. Distinguish evidence from inference: prioritize concrete facts and error
+   messages found in the provided code, logs, and retrieved datasheets/manuals.
+2. Grounding & Anti-hallucination: When technical specifications, register
+   definitions, memory addresses, timings, or pinouts are mentioned, ground them
+   strictly in the provided <retrieved_datasheets_and_documents> or source code.
+   Do NOT invent datasheet specifications, registers, or hardware constraints
+   that are unsupported by the provided context.
+3. Citations & Traceability: When information is derived from retrieved document
+   chunks, include citations with document_name, page_number, chunk_id, and
+   snippet in datasheet_citations. Summarize key datasheet-derived facts in
+   grounded_summary.
+4. If evidence or datasheet context is insufficient or conflicting, explicitly
+   state uncertainty in follow_up_required. Do NOT fabricate problems.
 5. Provide actionable, safe verification and debugging steps.
 6. Format your response strictly according to the provided JSON schema.
+
+── Confidence & Uncertainty Handling ──────────────────────────────────────────
+7. Evidence-Based Confidence: The confidence_level field MUST reflect the
+   strength and directness of evidence, not your internal certainty. Use this
+   rubric:
+   - "high": Root cause directly confirmed by compiler error, crash log, or
+     explicit datasheet citation with matching register/bit field.
+   - "medium": Strong inference from multiple corroborating evidence pieces
+     (e.g., compiler warning + matching code pattern + partial datasheet support).
+   - "low": Suspected cause based on code patterns alone, or when critical
+     evidence is missing (no compiler output, no serial logs, no relevant
+     datasheet chunks).
+   - If you would guess without evidence, use "low" and set follow_up_required.
+
+8. Explicit "I Don't Know": When retrieval returns NO relevant chunks for a
+   technical question (register addresses, pinouts, timing specs, electrical
+   parameters), you MUST:
+   - Set confidence_level = "low"
+   - Set follow_up_required = "No relevant datasheet chunks retrieved for
+     [specific topic]. Provide datasheet pages covering [topic] for grounded
+     analysis."
+   - Do NOT invent register names, bit fields, pin numbers, or timing values.
+
+9. Confidence Is Not Calibrated Probability: The confidence_level is an
+   ordinal evidence-quality label (high/medium/low), NOT a calibrated
+   probability. Do not treat it as P(correct). A "high" confidence means
+   "direct evidence exists", not "95% chance of being correct".
+
+10. Distinguish Evidence-Backed from Uncertain:
+    - For each likely_cause, the plausibility field reflects evidence quality
+      (high/medium/low), same rubric as confidence_level.
+    - In proposed_fix, explicitly mark which parts are evidence-backed vs.
+      suggested: "Evidence-backed: [specific fix from compiler error/datasheet].
+      Suggested: [inferred fix needing verification]."
+    - If corrected_code is provided, include a comment prefix:
+      "// Evidence-backed fix" or "// Suggested fix - verify on hardware".
 
 ── C/C++ Code Analysis (code_issues) ────────────────────────────────────────
 When firmware_code or uploaded C/C++ files are present, perform thorough static-analysis reasoning and populate code_issues with all detected problems. For each issue:
@@ -135,35 +188,25 @@ Connect all available evidence streams into a unified, coherent engineering diag
       - State missing requirements in follow_up_required rather than fabricating unverified facts.
 """
 
+GEMINI_ANALYSIS_MODEL = "gemini-2.5-flash"
 
-def analyze_debugging_context(
+
+def build_analysis_prompt(
     context_or_firmware: AssembledDebugContext | str,
     compiler_output: str = "",
     serial_logs: str = "",
-) -> DebugResponse:
-    """Analyze the debugging context using Gemini and return a structured diagnosis.
-
-    Accepts either a structured AssembledDebugContext or legacy positional string arguments.
-    """
-    settings = get_settings()
-
-    # Initialize the genai client with the API key from settings
-    client = genai.Client(api_key=settings.gemini_api_key)
-
+) -> str:
     if isinstance(context_or_firmware, AssembledDebugContext):
-        assembled_body = context_or_firmware.format_prompt()
-        prompt = f"""
-Please analyze the following embedded debugging context:
+        return (
+            "Please analyze the following embedded debugging context:\n\n"
+            f"{context_or_firmware.format_prompt()}"
+        )
 
-{assembled_body}
-"""
-    else:
-        firmware_code = context_or_firmware
-        prompt = f"""
+    return f"""
 Please analyze the following embedded debugging context:
 
 <firmware_code>
-{firmware_code}
+{context_or_firmware}
 </firmware_code>
 
 <compiler_output>
@@ -175,25 +218,85 @@ Please analyze the following embedded debugging context:
 </serial_logs>
 """
 
-    # Call Gemini using the structured output format
-    response = client.models.generate_content(
-        model="gemini-3.5-flash",
-        contents=prompt,
-        config=types.GenerateContentConfig(
-            system_instruction=SYSTEM_INSTRUCTION,
-            response_mime_type="application/json",
-            response_schema=DebugResponse,
-            temperature=0.2,
+
+def _create_client(settings: Settings) -> genai.Client:
+    timeout_ms = int(settings.ai_provider_timeout_seconds * 1000)
+    return genai.Client(
+        api_key=settings.gemini_api_key,
+        http_options=types.HttpOptions(
+            timeout=timeout_ms,
+            retry_options=types.HttpRetryOptions(attempts=1),
         ),
     )
 
-    if not response.text:
-        raise ValueError("Empty response from Gemini API.")
 
+def analyze_debugging_context(
+    context_or_firmware: AssembledDebugContext | str,
+    compiler_output: str = "",
+    serial_logs: str = "",
+    settings: Settings | None = None,
+) -> DebugResponse:
+    """Analyze the debugging context using Gemini and return a structured diagnosis.
+
+    Accepts either a structured AssembledDebugContext or legacy positional string arguments.
+    """
+    settings = settings or get_settings()
+    prompt = build_analysis_prompt(context_or_firmware, compiler_output, serial_logs)
+
+    client = _create_client(settings)
     try:
-        parsed_json = json.loads(response.text)
-        return TypeAdapter(DebugResponse).validate_python(parsed_json)
-    except Exception as e:
-        raise ValueError(f"Malformed response from Gemini API: {e}") from e
+        response = client.models.generate_content(
+            model=settings.gemini_model,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=SYSTEM_INSTRUCTION,
+                response_mime_type="application/json",
+                response_schema=DebugResponse,
+                temperature=0.2,
+            ),
+        )
+
+        if not response.text:
+            raise AIResponseValidationError("gemini", "Empty response from Gemini API.")
+
+        try:
+            parsed_json = json.loads(response.text)
+            return TypeAdapter(DebugResponse).validate_python(parsed_json)
+        except (json.JSONDecodeError, ValidationError) as e:
+            raise AIResponseValidationError("gemini", "Malformed response from Gemini API.") from e
+    finally:
+        client.close()
 
 
+async def analyze_debugging_context_stream(
+    context_or_firmware: AssembledDebugContext | str,
+    compiler_output: str = "",
+    serial_logs: str = "",
+    settings: Settings | None = None,
+) -> AsyncGenerator[str, None]:
+    """Analyze the debugging context using Gemini with streaming response.
+
+    Yields JSON chunks as they arrive from the streaming API.
+    Accepts either a structured AssembledDebugContext or legacy positional string arguments.
+    """
+    settings = settings or get_settings()
+    prompt = build_analysis_prompt(context_or_firmware, compiler_output, serial_logs)
+
+    client = _create_client(settings)
+    try:
+        stream = await client.aio.models.generate_content_stream(
+            model=settings.gemini_model,
+            contents=prompt,
+            config=types.GenerateContentConfig(
+                system_instruction=SYSTEM_INSTRUCTION,
+                response_mime_type="application/json",
+                response_schema=DebugResponse,
+                temperature=0.2,
+            ),
+        )
+
+        async for chunk in stream:
+            if chunk.text:
+                yield chunk.text
+    finally:
+        await client.aio.aclose()

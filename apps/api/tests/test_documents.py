@@ -1,12 +1,9 @@
-import io
 import uuid
 from datetime import UTC, datetime
 from unittest.mock import MagicMock
 
 import pytest
-from fastapi import HTTPException
 from fastapi.testclient import TestClient
-from pypdf import PdfWriter
 
 from app.core.auth import get_current_user
 from app.core.database import get_db
@@ -15,7 +12,7 @@ from app.models.document import Document
 from app.models.project import Project
 from app.models.user import User
 from app.services.document_extraction import DocumentExtractionError, DocumentExtractionService
-from app.services.storage import BaseStorageService, get_storage_service
+from app.services.storage import get_storage_service
 
 
 def create_valid_pdf_bytes(text_content: str = "STM32F401 Microcontroller Datasheet") -> bytes:
@@ -29,7 +26,8 @@ def create_valid_pdf_bytes(text_content: str = "STM32F401 Microcontroller Datash
         f"%PDF-1.4\n"
         f"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n"
         f"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n"
-        f"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj\n"
+        "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R "
+        "/Resources << /Font << /F1 5 0 R >> >> >> endobj\n"
         f"4 0 obj << /Length {stream_len} >> stream\n"
         f"{stream}\n"
         f"endstream\n"

@@ -3,7 +3,8 @@ from __future__ import annotations
 import logging
 import re
 import uuid
-from typing import TYPE_CHECKING, Sequence
+from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
@@ -60,9 +61,7 @@ _SPEC_RE = re.compile(
 )
 
 
-def truncate_text(
-    text: str, max_chars: int, label: str
-) -> tuple[str, bool, int, int, str | None]:
+def truncate_text(text: str, max_chars: int, label: str) -> tuple[str, bool, int, int, str | None]:
     """Truncate text if it exceeds max_chars, returning truncation stats and note."""
     orig_len = len(text)
     if orig_len <= max_chars:
@@ -155,12 +154,16 @@ class ContextAssemblyService:
         selected_file_ids: Sequence[uuid.UUID | str] | None = None,
         selected_document_ids: Sequence[uuid.UUID | str] | None = None,
         session_id: uuid.UUID | str | None = None,
+        board_type: str | None = None,
         document_context: list[DocumentContext] | None = None,
         retrieval_service: DocumentRetrievalService | None = None,
         top_k: int = 5,
         similarity_threshold: float = 0.0,
     ) -> AssembledDebugContext:
-        """Assemble debugging context with project isolation, storage retrieval, and budget limits."""
+        """Assemble debugging context.
+
+        Applies project isolation, storage retrieval, and budget limits.
+        """
         # 1. Verify project ownership
         try:
             proj_uuid = uuid.UUID(str(project_id))
@@ -250,6 +253,7 @@ class ContextAssemblyService:
 
                     db_file = found_file_map[requested_id]
                     try:
+                        assert self.storage is not None
                         raw_bytes = self.storage.get_file(db_file.storage_key)
                     except FileNotFoundError as err:
                         raise HTTPException(
@@ -358,6 +362,7 @@ class ContextAssemblyService:
                 # Phase 5.3: Compose a richer technical query by appending peripheral/register
                 # keywords found in the user question and compiler output. This surfaces
                 # register, pinout and specification chunks over generic text.
+                # Phase 11.2: Also supports hybrid retrieval with BM25 + RRF
                 enriched_query = _build_technical_retrieval_query(
                     user_question=user_question or "",
                     compiler_output=compiler_output or "",
@@ -367,16 +372,16 @@ class ContextAssemblyService:
                 try:
                     valid_doc_uuids = None
                     if selected_document_ids:
-                        valid_doc_uuids = [
-                            uuid.UUID(str(did)) for did in selected_document_ids
-                        ]
+                        valid_doc_uuids = [uuid.UUID(str(did)) for did in selected_document_ids]
 
-                    retrieved_results = retrieval_service.search(
+                    # Phase 11.2: Use hybrid search with BM25 + vector retrieval
+                    retrieved_results = retrieval_service.search_hybrid(
                         project_id=project.id,
                         query=enriched_query,
                         top_k=top_k,
                         similarity_threshold=similarity_threshold,
                         document_ids=valid_doc_uuids,
+                        include_bm25=True,
                     )
                     raw_docs = [
                         DocumentContext(
@@ -396,7 +401,7 @@ class ContextAssemblyService:
                         for item in retrieved_results
                     ]
                 except Exception as e:
-                    logger.warning("Vector retrieval during context assembly failed: %s", e)
+                    logger.warning("Vector/BM25 retrieval during context assembly failed: %s", e)
                     raw_docs = []
 
         total_doc_chars = 0
@@ -425,7 +430,7 @@ class ContextAssemblyService:
             uploaded_files=assembled_files,
             session_history=session_history_items,
             document_context=assembled_docs,
+            board_type=board_type,
             is_truncated=is_any_truncated,
             truncation_notes=truncation_notes,
         )
-

@@ -27,3 +27,10 @@ class ProjectFileContentResponse(BaseModel):
 
     metadata: ProjectFileResponse
     content: str
+
+
+class ProjectFileUpdateRequest(BaseModel):
+    """Schema for updating an existing project file in place."""
+
+    content: str
+    filename: str | None = None

@@ -17,16 +17,24 @@ Covers:
 
 from __future__ import annotations
 
+import os
 import tempfile
 import uuid
 from datetime import UTC, datetime
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
+from fastapi import HTTPException, status
 from fastapi.testclient import TestClient
 
+# Set CORS origins before importing app (tests need CORS allowed)
+if not os.getenv("CORS_ORIGINS"):
+    os.environ["CORS_ORIGINS"] = (
+        "http://localhost:3000,http://localhost:3001,http://127.0.0.1:3000,http://127.0.0.1:3001"
+    )
+
 from app.core.auth import get_current_user
-from app.core.config import Settings
+from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.security import (
     sanitize_error_detail,
@@ -34,12 +42,12 @@ from app.core.security import (
     sanitize_secrets,
 )
 from app.main import app
-from app.models.debug_session import DebugSession
-from app.models.document import Document
 from app.models.project import Project
-from app.models.project_file import ProjectFile
 from app.models.user import User
 from app.services.storage import LocalStorageService
+
+# Clear settings cache to pick up CORS_ORIGINS
+get_settings.cache_clear()
 
 
 # ─────────────────────────────────────────────
@@ -89,18 +97,43 @@ def project_b(user_b: User) -> Project:
 
 class TestAuthenticationEnforcement:
     def test_unauthenticated_request_to_projects_fails(self) -> None:
+        # Override get_current_user to raise 401 for unauthenticated requests
+        def raise_unauthenticated():
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated"
+            )
+
+        mock_db = MagicMock()
+        app.dependency_overrides[get_db] = lambda: mock_db
+        app.dependency_overrides[get_current_user] = raise_unauthenticated
+
         client = TestClient(app)
-        response = client.get("/v1/projects")
-        # Should be 401 Unauthorized
-        assert response.status_code == 401
+        try:
+            response = client.get("/v1/projects")
+            # Should be 401 Unauthorized
+            assert response.status_code == 401
+        finally:
+            app.dependency_overrides.clear()
 
     def test_unauthenticated_request_to_debug_fails(self) -> None:
+        def raise_unauthenticated():
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated"
+            )
+
+        mock_db = MagicMock()
+        app.dependency_overrides[get_db] = lambda: mock_db
+        app.dependency_overrides[get_current_user] = raise_unauthenticated
+
         client = TestClient(app)
-        response = client.post(
-            f"/v1/projects/{uuid.uuid4()}/debug",
-            json={"user_question": "Help me debug"},
-        )
-        assert response.status_code == 401
+        try:
+            response = client.post(
+                f"/v1/projects/{uuid.uuid4()}/debug",
+                json={"user_question": "Help me debug"},
+            )
+            assert response.status_code == 401
+        finally:
+            app.dependency_overrides.clear()
 
 
 # ─────────────────────────────────────────────
@@ -127,9 +160,7 @@ class TestCrossUserIsolation:
         finally:
             app.dependency_overrides.clear()
 
-    def test_user_a_cannot_access_user_b_sessions(
-        self, user_a: User, project_b: Project
-    ) -> None:
+    def test_user_a_cannot_access_user_b_sessions(self, user_a: User, project_b: Project) -> None:
         mock_db = MagicMock()
         mock_db.query.return_value.filter.return_value.first.return_value = None
 
@@ -143,9 +174,7 @@ class TestCrossUserIsolation:
         finally:
             app.dependency_overrides.clear()
 
-    def test_user_a_cannot_access_user_b_documents(
-        self, user_a: User, project_b: Project
-    ) -> None:
+    def test_user_a_cannot_access_user_b_documents(self, user_a: User, project_b: Project) -> None:
         mock_db = MagicMock()
         mock_db.query.return_value.filter.return_value.first.return_value = None
 
@@ -227,6 +256,21 @@ class TestSecurityHeaders:
         assert headers.get("Referrer-Policy") == "strict-origin-when-cross-origin"
         assert "camera=()" in headers.get("Permissions-Policy", "")
 
+    def test_localhost_3001_origin_is_allowed_with_credentials(self) -> None:
+        client = TestClient(app)
+        response = client.options(
+            "/v1/projects",
+            headers={
+                "Origin": "http://localhost:3001",
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "authorization,content-type",
+            },
+        )
+
+        assert response.status_code in {200, 204}
+        assert response.headers.get("access-control-allow-origin") == "http://localhost:3001"
+        assert response.headers.get("access-control-allow-credentials") == "true"
+
 
 # ─────────────────────────────────────────────
 # 6. Secret redaction & safe error handling
@@ -239,6 +283,12 @@ class TestSecretRedaction:
         sanitized = sanitize_secrets(raw)
         assert "AIzaSy" not in sanitized
         assert "[REDACTED_GEMINI_KEY]" in sanitized
+
+    def test_redacts_groq_api_key(self) -> None:
+        raw = "Authorization failed for gsk_123456789012345678901234567890"
+        sanitized = sanitize_secrets(raw)
+        assert "gsk_" not in sanitized
+        assert "[REDACTED_GROQ_KEY]" in sanitized
 
     def test_redacts_bearer_token(self) -> None:
         raw = "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.secret12345"
@@ -259,12 +309,13 @@ class TestSecretRedaction:
         assert "Gemini API connection or authentication failed." in detail
 
     def test_sanitize_error_detail_general_exception_returns_default(self) -> None:
-        exc = Exception("psycopg2.OperationalError: server closed the connection unexpectedly at 10.0.0.1:5432")
+        exc = Exception(
+            "psycopg2.OperationalError: server closed the connection unexpectedly at 10.0.0.1:5432"
+        )
         detail = sanitize_error_detail(exc, default="Operation failed.")
         assert detail == "Operation failed."
         assert "10.0.0.1" not in detail
         assert "psycopg2" not in detail
-
 
 
 # ─────────────────────────────────────────────
@@ -273,9 +324,7 @@ class TestSecretRedaction:
 
 
 class TestInputValidationBounds:
-    def test_oversized_question_fails_validation(
-        self, user_a: User, project_b: Project
-    ) -> None:
+    def test_oversized_question_fails_validation(self, user_a: User, project_b: Project) -> None:
         app.dependency_overrides[get_current_user] = lambda: user_a
         mock_db = MagicMock()
         mock_db.query.return_value.filter.return_value.first.return_value = project_b

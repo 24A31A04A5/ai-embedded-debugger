@@ -3,7 +3,7 @@ import { SignIn } from "@clerk/nextjs";
 
 import { AuthShell } from "@/components/auth/AuthShell";
 
-export const metadata: Metadata = { title: "Sign in — AI Embedded Debugger" };
+export const metadata: Metadata = { title: "Sign in — EmbedIQ" };
 
 export default function SignInPage() {
   return (

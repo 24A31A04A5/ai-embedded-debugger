@@ -53,3 +53,6 @@ Thumbs.db
 storage_data/
 .env.production
 .env.production.local
+
+# Downloaded at build time by apps/web/scripts/fetch-avr-toolchain.mjs (pinned SHA-256)
+apps/web/public/toolchains/

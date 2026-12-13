@@ -11,12 +11,12 @@ const alertVariants = cva(
         default: "bg-card text-foreground border-border",
         destructive:
           "border-[oklch(0.65_0.2_25/0.4)] bg-[oklch(0.65_0.2_25/0.12)] text-[var(--color-error-red)] [&>svg]:text-[var(--color-error-red)]",
-        ai: "border-[oklch(0.72_0.17_158/0.4)] bg-[oklch(0.72_0.17_158/0.10)] text-white [&>svg]:text-[var(--accent-purple)] shadow-[0_0_12px_oklch(0.72_0.17_158/0.12)]",
+        ai: "border-border bg-muted text-foreground [&>svg]:text-foreground",
         success:
           "border-[oklch(0.65_0.19_145/0.4)] bg-[oklch(0.65_0.19_145/0.10)] text-[var(--color-success-green)] [&>svg]:text-[var(--color-success-green)]",
         warning:
           "border-[oklch(0.75_0.15_75/0.4)] bg-[oklch(0.75_0.15_75/0.10)] text-[var(--color-warning-amber)] [&>svg]:text-[var(--color-warning-amber)]",
-        info: "border-[oklch(0.65_0.15_250/0.4)] bg-[oklch(0.65_0.15_250/0.10)] text-[var(--color-info-blue)] [&>svg]:text-[var(--color-info-blue)]",
+        info: "border-border bg-muted text-foreground [&>svg]:text-muted-foreground",
       },
     },
     defaultVariants: {
