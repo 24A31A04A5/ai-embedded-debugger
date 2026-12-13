@@ -117,7 +117,7 @@ See [`docs/architecture/ADR-001-monorepo.md`](docs/architecture/ADR-001-monorepo
 ### Backend (FastAPI)
 - **Authentication**: Clerk JWT verification with project-scoped authorization
 - **Project Management**: CRUD with ownership enforcement
-- **File Storage**: Local (dev) + S3 (prod) with path traversal protection
+- **File Storage**: Local (dev), bounded PostgreSQL (zero-cost: 1 MB per file, 150 MB total by default) or S3-compatible object storage, with path traversal protection
 - **AI Debugging**: Structured context assembly with budgets, Groq primary and Gemini fallback
 - **RAG Pipeline**: PDF ingestion, chunking, pgvector embeddings, hybrid search (BM25 + vector with RRF)
 - **Streaming**: SSE with timeout, heartbeat, client disconnect handling
@@ -153,9 +153,17 @@ Key production requirements:
 - `GEMINI_API_KEY` configured for fallback and default RAG embeddings
 - `CORS_ORIGINS` set to production frontend URL(s)
 - `EXPOSE_ERROR_DETAILS=false`
-- `STORAGE_BACKEND=s3` with valid S3 credentials
+- `STORAGE_BACKEND=postgres` (after migration `007_add_stored_objects`) or `STORAGE_BACKEND=s3` with valid S3 credentials; production refuses `local`
+- `CLERK_AUTHORIZED_PARTIES` set to the deployed frontend origin(s); `MAX_REGISTERED_USERS=10`
+- `ENABLE_REMOTE_COMPILER_VERIFY=false` (Arduino Uno Verify runs in the browser; ESP32 Verify is not offered online)
 - Database connection pool tuned for load
 - CI/CD pipeline passing (lint, typecheck, tests, security scans)
+
+## Known limitations
+
+- Verify compiles Arduino Uno / Nano sketches in the browser (avr-gcc 7.3.0 as WebAssembly). Program sizes are from a non-LTO build and can differ slightly from the Arduino IDE.
+- ESP32 / ESP8266 Verify is not available online: the Xtensa toolchain is too large for the browser and there is no free sandboxed runner. Compile those locally with the Arduino IDE; AI diagnostics and Web Serial still work.
+- With `STORAGE_BACKEND=postgres`, files above the per-file cap (including larger PDFs) are rejected with HTTP 413 until object storage is configured.
 
 ## License
 

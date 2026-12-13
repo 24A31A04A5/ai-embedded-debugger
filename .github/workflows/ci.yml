@@ -30,6 +30,9 @@ jobs:
       - name: Typecheck
         run: pnpm typecheck
 
+      - name: Unit tests
+        run: pnpm --filter @ai-embedded-debugger/web test
+
       - name: Build
         run: pnpm build:web
 
@@ -40,6 +43,21 @@ jobs:
   api:
     name: Python lint, typecheck, tests, and security audit
     runs-on: ubuntu-latest
+    services:
+      # Disposable database for the user-cap race tests and the PostgreSQL storage tests.
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci_only_password
+          POSTGRES_DB: ci_tests
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci_tests"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
 
@@ -65,9 +83,12 @@ jobs:
       - name: Pytest
         run: pytest apps/api/tests -v
         env:
-          # Placeholder values for unit tests only; tests never connect to a real database.
+          # Placeholder app settings; only the *_TEST_DATABASE_URL suites touch the service DB.
           DATABASE_URL: postgresql+psycopg://test:test@localhost:5432/test
           CLERK_SECRET_KEY: sk_test_ci_placeholder
+          # Real concurrent-session tests (each run uses and drops its own schema).
+          USER_LIMIT_TEST_DATABASE_URL: postgresql+psycopg://ci:ci_only_password@localhost:5432/ci_tests
+          STORAGE_TEST_DATABASE_URL: postgresql+psycopg://ci:ci_only_password@localhost:5432/ci_tests
 
       - name: pip-audit (security scan for Python dependencies)
         run: |

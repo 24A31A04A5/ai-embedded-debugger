@@ -35,7 +35,7 @@ from app.routers import (
     sessions,
     verify,
 )
-from app.services.storage import StorageConfigurationError
+from app.services.storage import StorageConfigurationError, StorageLimitError
 
 API_VERSION = "0.1.0"
 
@@ -161,6 +161,19 @@ async def storage_configuration_exception_handler(
             "detail": "Object storage backend is not configured cleanly.",
             "request_id": req_id,
         },
+        headers=headers,
+    )
+
+
+@app.exception_handler(StorageLimitError)
+async def storage_limit_exception_handler(request: Request, exc: StorageLimitError) -> Response:
+    """Reject writes that exceed the bounded storage caps with 413 and a clear reason."""
+    req_id = getattr(request.state, "request_id", None) or get_request_id()
+    header_name = getattr(get_settings(), "request_id_header_name", "X-Request-ID")
+    headers = {header_name: req_id} if req_id else {}
+    return JSONResponse(
+        status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+        content={"detail": str(exc), "code": "storage_limit", "request_id": req_id},
         headers=headers,
     )
 

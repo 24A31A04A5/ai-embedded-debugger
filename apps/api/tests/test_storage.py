@@ -118,3 +118,31 @@ def test_storage_factory_honors_explicit_local_and_valid_s3() -> None:
         patch("boto3.client"),
     ):
         assert isinstance(get_storage_service(), S3StorageService)
+
+
+def test_s3_client_uses_path_style_sigv4_for_neon_object_storage() -> None:
+    """Neon Object Storage requires path-style addressing and SigV4; presigning is local."""
+    neon_settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        database_url="postgresql+psycopg://test:test@localhost/test",
+        storage_backend="s3",
+        s3_endpoint_url="https://br-example-123456.storage.c-1.ap-southeast-1.aws.neon.tech",
+        s3_access_key_id="nak_test_dummy",
+        s3_secret_access_key="nsk_test_dummy",
+        s3_bucket_name="embediq-files",
+        s3_region="ap-southeast-1",
+    )
+    assert neon_settings.s3_addressing_style == "path"
+    with patch("app.services.storage.get_settings", return_value=neon_settings):
+        service = S3StorageService()
+
+    config = service.s3_client.meta.config
+    assert config.signature_version == "s3v4"
+    assert config.s3 == {"addressing_style": "path"}
+    url = service.get_download_url("projects/p1/files/f1_main.ino", expires_in=60)
+    assert url is not None
+    assert url.startswith(
+        "https://br-example-123456.storage.c-1.ap-southeast-1.aws.neon.tech/"
+        "embediq-files/projects/p1/files/f1_main.ino?"
+    )
+    assert "X-Amz-Algorithm=AWS4-HMAC-SHA256" in url

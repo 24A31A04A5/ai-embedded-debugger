@@ -48,14 +48,25 @@ class Settings(BaseSettings):
 
     # Object Storage Settings
 
-    storage_backend: str = "local"  # "local" or "s3"
+    storage_backend: str = "local"  # "local", "s3" or "postgres"
     local_storage_path: str = "storage_data"
     s3_endpoint_url: str | None = None
     s3_access_key_id: str = ""
     s3_secret_access_key: str = ""
     s3_bucket_name: str = "ai-embedded-debugger-files"
     s3_region: str = "us-east-1"
+    # "path" is required by Neon Object Storage and also works with R2 and MinIO.
+    s3_addressing_style: Literal["auto", "path", "virtual"] = "path"
     max_upload_size_mb: int = 10
+    # Bounded PostgreSQL storage (STORAGE_BACKEND=postgres): per-file and whole-table caps sized
+    # for free database tiers. Larger documents need object storage.
+    postgres_storage_max_object_mb: float = Field(default=1.0, gt=0, le=10)
+    postgres_storage_max_total_mb: float = Field(default=150.0, gt=0)
+    # Escape hatch for hosts with a persistent disk; by default production refuses local storage.
+    allow_ephemeral_local_storage: bool = False
+    # Maximum number of distinct registered users (one row per Clerk user id). Existing users
+    # always keep access; only first-time sign-ins beyond the cap are rejected.
+    max_registered_users: int = Field(default=10, ge=1)
 
     # RAG / Embedding Settings
     embedding_provider: str = "gemini"

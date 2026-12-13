@@ -33,6 +33,8 @@ interface DiagnosticTabsProps {
   onCompilerChange: (v: string) => void;
   verifyDiagnostics?: VerifyDiagnostic[];
   verifySummary?: string | null;
+  /** Shown when the last Verify ran the open-source compiler in the browser. */
+  verifyRanInBrowser?: boolean;
   serialLogs: string;
   onSerialChange: (v: string) => void;
   serialLogSources?: SerialLogSource[];
@@ -53,6 +55,7 @@ export function DiagnosticTabs({
   onCompilerChange,
   verifyDiagnostics = [],
   verifySummary = null,
+  verifyRanInBrowser = false,
   serialLogs,
   onSerialChange,
   serialLogSources = [],
@@ -151,11 +154,11 @@ export function DiagnosticTabs({
         {/* Diagnostic Bar Header */}
         <div className="flex items-center justify-between px-3 py-1.5 bg-muted/40 border-b border-border/50 shrink-0">
           <div className="flex items-center gap-2">
-            <TabsList className="h-7 bg-muted p-0.5 border border-border/60 rounded-md">
+            <TabsList className="h-7 max-md:h-11 bg-muted p-0.5 border border-border/60 rounded-md">
               <TabsTrigger
                 value="compiler"
                 aria-label="Compiler output"
-                className="h-6 px-2.5 text-xs gap-1.5 data-[state=active]:bg-accent/15 data-[state=active]:text-foreground data-[state=active]:border-accent/30 font-medium transition-all duration-150"
+                className="h-6 max-md:h-10 max-md:min-w-11 px-2.5 text-xs gap-1.5 data-[state=active]:bg-accent/15 data-[state=active]:text-foreground data-[state=active]:border-accent/30 font-medium transition-all duration-150"
               >
                 <FileTerminal className="h-3 w-3" />
                 <span className="hidden sm:inline">Console</span>
@@ -169,7 +172,7 @@ export function DiagnosticTabs({
               <TabsTrigger
                 value="serial"
                 aria-label="Serial and UART logs"
-                className="h-6 px-2.5 text-xs gap-1.5 data-[state=active]:bg-accent/15 data-[state=active]:text-foreground data-[state=active]:border-accent/30 font-medium transition-all duration-150"
+                className="h-6 max-md:h-10 max-md:min-w-11 px-2.5 text-xs gap-1.5 data-[state=active]:bg-accent/15 data-[state=active]:text-foreground data-[state=active]:border-accent/30 font-medium transition-all duration-150"
               >
                 <Terminal className="h-3 w-3" />
                 <span className="hidden sm:inline">Logs</span>
@@ -183,7 +186,7 @@ export function DiagnosticTabs({
               <TabsTrigger
                 value="monitor"
                 aria-label="Live serial monitor"
-                className="h-6 px-2.5 text-xs gap-1.5 data-[state=active]:bg-accent/15 data-[state=active]:text-foreground data-[state=active]:border-accent/30 font-medium transition-all duration-150"
+                className="h-6 max-md:h-10 max-md:min-w-11 px-2.5 text-xs gap-1.5 data-[state=active]:bg-accent/15 data-[state=active]:text-foreground data-[state=active]:border-accent/30 font-medium transition-all duration-150"
               >
                 <Wifi className="h-3 w-3" />
                 <span className="hidden sm:inline">Serial Monitor</span>
@@ -291,7 +294,7 @@ export function DiagnosticTabs({
                 <Button
                   variant="ghost"
                   size="icon"
-                  className="h-6 w-6 text-muted-foreground hover:text-foreground hover:bg-accent/60 rounded transition-all duration-150 active:scale-95"
+                  className="h-6 w-6 max-md:h-10 max-md:w-10 text-muted-foreground hover:text-foreground hover:bg-accent/60 rounded transition-all duration-150 active:scale-95"
                   onClick={onToggleCollapse}
                   aria-label={isCollapsed ? "Expand diagnostic drawer" : "Collapse diagnostic drawer"}
                 >
@@ -330,6 +333,19 @@ export function DiagnosticTabs({
                       <div className="mb-2 text-xs font-medium text-foreground">
                         {verifySummary}
                       </div>
+                    )}
+                    {verifyRanInBrowser && (
+                      <p className="mb-2 text-[11px] text-muted-foreground">
+                        Compiled in your browser with GNU avr-gcc (GPL-3.0).{" "}
+                        <a
+                          href="/licenses#avr-gcc-wasm"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="underline underline-offset-2 hover:text-foreground"
+                        >
+                          Licences and source
+                        </a>
+                      </p>
                     )}
                     {verifyDiagnostics.length > 0 ? (
                       <ul className="space-y-1.5">

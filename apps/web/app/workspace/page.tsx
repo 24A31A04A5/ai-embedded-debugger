@@ -57,6 +57,13 @@ import { downloadTextFile, saveToComputerWithPicker } from "@/lib/file-download"
 import { computeSimpleHash } from "@/lib/hash-utils";
 import { generateUnifiedDiff, formatUnifiedDiff } from "@/lib/diff-utils";
 import { getProjectFileType } from "@/lib/project-files";
+import {
+  browserVerifyEnvironmentIssue,
+  browserVerifyFileIssue,
+  boardVerifyUnavailableReason,
+  browserVerifySupportedBoard,
+  verifyInBrowser,
+} from "@/lib/browser-verify/browser-verify";
 
 /* ────────────────────────────────────────────────────────────
    Toast Notification
@@ -181,10 +188,20 @@ export default function WorkspacePage() {
   const [isVerifying, setIsVerifying] = useState(false);
   const [verifyDiagnostics, setVerifyDiagnostics] = useState<VerifyDiagnostic[]>([]);
   const [verifySummary, setVerifySummary] = useState<string | null>(null);
+  const [verifyRanInBrowser, setVerifyRanInBrowser] = useState(false);
+  const [browserEnvIssue, setBrowserEnvIssue] = useState<string | null>(null);
+  useEffect(() => {
+    setBrowserEnvIssue(browserVerifyEnvironmentIssue());
+  }, []);
   const [verifyStatusMessage, setVerifyStatusMessage] = useState<string | null>(null);
   const [verifyCapabilities, setVerifyCapabilities] =
     useState<VerifyCapabilitiesResponse | null>(null);
   const fileListRequestIdRef = useRef(0);
+  // Incremented whenever the Verify context (project, file, board) changes so that a compile
+  // that finishes late cannot overwrite the panel with a result for a different context.
+  const verifyRunIdRef = useRef(0);
+  const firmwareCodeRef = useRef("");
+  const lastVerifyOutputRef = useRef<string | null>(null);
   const isAnalyzingRef = useRef(false);
   const restoredFileProjectRef = useRef<string | null>(null);
   const activeProjectIdRef = useRef<string | null>(null);
@@ -298,15 +315,30 @@ export default function WorkspacePage() {
     loadProjects();
   }, [api]);
 
+  const resetVerifyState = useCallback(() => {
+    verifyRunIdRef.current += 1;
+    setIsVerifying(false);
+    setVerifyDiagnostics([]);
+    setVerifySummary(null);
+    setVerifyStatusMessage(null);
+    setVerifyRanInBrowser(false);
+    // Only drop compiler output that Verify produced; keep anything the user pasted.
+    const verifyOutput = lastVerifyOutputRef.current;
+    lastVerifyOutputRef.current = null;
+    if (verifyOutput !== null) {
+      setCompilerOutput((prev) => (prev === verifyOutput ? "" : prev));
+    }
+  }, []);
+
   const handleBoardChange = useCallback((board: BoardType) => {
     setSelectedBoard(board);
-    setVerifyStatusMessage(null);
+    resetVerifyState();
     try {
       window.localStorage.setItem(STORAGE_BOARD_KEY, board);
     } catch {
       // Ignore storage errors
     }
-  }, []);
+  }, [resetVerifyState]);
 
   const activeProject = projects.find((p) => p.active);
   activeProjectIdRef.current = activeProject?.id ?? null;
@@ -1331,12 +1363,26 @@ export default function WorkspacePage() {
         : undefined,
     [selectedBoard, verifyCapabilities]
   );
+  // Arduino Uno compiles in the browser (WebAssembly worker) when the server has no compiler.
+  // The server never runs a compiler for this path; ESP32 and other boards are unchanged.
+  const useBrowserVerify = Boolean(
+    selectedBoard &&
+      browserVerifySupportedBoard(selectedBoard) &&
+      !(boardVerifyCapability && boardVerifyCapability.supported)
+  );
+  const browserVerifyIssue = useBrowserVerify
+    ? browserVerifyFileIssue(activeFileName) ?? browserEnvIssue
+    : null;
   const canVerify = Boolean(
     activeProject &&
       selectedBoard &&
       firmwareCode.trim() &&
       (!activeFileName || activeVerifyExtension) &&
-      (boardVerifyCapability ? boardVerifyCapability.supported : true)
+      (useBrowserVerify
+        ? !browserVerifyIssue
+        : boardVerifyCapability
+          ? boardVerifyCapability.supported
+          : true)
   );
   const verifyDisabledReason = !activeProject
     ? "Select or create a project before verifying."
@@ -1346,10 +1392,36 @@ export default function WorkspacePage() {
         ? `Verification supports .ino, .c, .cpp, and .h files (${activeFileName} is unsupported).`
         : !selectedBoard
           ? "Select a target board (Arduino Uno, Arduino Mega, or ESP32) to verify."
-          : boardVerifyCapability && !boardVerifyCapability.supported
-            ? boardVerifyCapability.reason ||
-              `Verification unavailable for ${selectedBoard} on this server.`
+          : useBrowserVerify && browserVerifyIssue
+            ? browserVerifyIssue
+            : !useBrowserVerify && boardVerifyCapability && !boardVerifyCapability.supported
+            ? boardVerifyUnavailableReason(selectedBoard, boardVerifyCapability.reason)
             : undefined;
+
+  // Say why a selected board cannot be verified, visibly (tooltips don't show on touch screens).
+  const boardUnavailableReason =
+    selectedBoard && !useBrowserVerify && boardVerifyCapability && !boardVerifyCapability.supported
+      ? boardVerifyUnavailableReason(selectedBoard, boardVerifyCapability.reason)
+      : null;
+  useEffect(() => {
+    if (!boardUnavailableReason) return;
+    setVerifySummary(boardUnavailableReason);
+    setVerifyStatusMessage("Verify unavailable for this board");
+  }, [boardUnavailableReason]);
+
+  const handleVerifyUnavailable = useCallback(() => {
+    if (verifyDisabledReason) showToast(verifyDisabledReason, "error");
+  }, [showToast, verifyDisabledReason]);
+
+  useEffect(() => {
+    firmwareCodeRef.current = firmwareCode;
+  }, [firmwareCode]);
+
+  // Switching project or file invalidates any compile still running for the old context.
+  useEffect(() => {
+    verifyRunIdRef.current += 1;
+    setIsVerifying(false);
+  }, [activeProject?.id, activeFileName]);
 
   const handleVerify = useCallback(async () => {
     if (!activeProject || !selectedBoard || !firmwareCode.trim()) {
@@ -1360,24 +1432,40 @@ export default function WorkspacePage() {
       return;
     }
 
+    const runId = ++verifyRunIdRef.current;
+    const isCurrent = () => runId === verifyRunIdRef.current;
+    const sourceSnapshot = firmwareCode;
     setIsVerifying(true);
+    setVerifyDiagnostics([]);
+    setVerifySummary(null);
     setVerifyStatusMessage("Verifying...");
     try {
-      const result = await api.verifyProject(activeProject.id, {
-        board_type: selectedBoard,
-        filename: activeFileName || "sketch.ino",
-        content: firmwareCode,
-      });
+      const result = useBrowserVerify
+        ? await verifyInBrowser(activeFileName || "sketch.ino", sourceSnapshot, (label) => {
+            if (isCurrent()) setVerifyStatusMessage(label);
+          })
+        : await api.verifyProject(activeProject.id, {
+            board_type: selectedBoard,
+            filename: activeFileName || "sketch.ino",
+            content: sourceSnapshot,
+          });
+      // Drop results for a project, file or board the user has since moved away from.
+      if (!isCurrent()) return;
+      if (firmwareCodeRef.current !== sourceSnapshot) {
+        setVerifySummary("The code changed while Verify was running. Run Verify again.");
+        setVerifyStatusMessage("Verify outdated");
+        return;
+      }
+      setVerifyRanInBrowser(useBrowserVerify && result.available);
 
+      lastVerifyOutputRef.current = result.compiler_output;
       setCompilerOutput(result.compiler_output);
       setVerifyDiagnostics(result.diagnostics);
       setDiagnosticTab("compiler");
       setIsDiagnosticsCollapsed(false);
 
       if (!result.available || !result.supported) {
-        const reason =
-          result.unavailable_reason ||
-          "Compiler verification is unavailable for this target.";
+        const reason = boardVerifyUnavailableReason(selectedBoard, result.unavailable_reason);
         setVerifySummary(reason);
         setVerifyStatusMessage("Verify unavailable");
         showToast(reason, "error");
@@ -1415,6 +1503,7 @@ export default function WorkspacePage() {
         showToast("Compiler verification failed — inspect Console diagnostics", "error");
       }
     } catch (e) {
+      if (!isCurrent()) return;
       console.error("Compiler verification failed", e);
       const msg =
         e instanceof Error ? e.message : "Failed to verify source code.";
@@ -1422,7 +1511,7 @@ export default function WorkspacePage() {
       setVerifyStatusMessage("Verify error");
       showToast(msg, "error");
     } finally {
-      setIsVerifying(false);
+      if (isCurrent()) setIsVerifying(false);
     }
   }, [
     activeFileName,
@@ -1431,6 +1520,7 @@ export default function WorkspacePage() {
     firmwareCode,
     selectedBoard,
     showToast,
+    useBrowserVerify,
     verifyDisabledReason,
   ]);
 
@@ -1508,6 +1598,7 @@ export default function WorkspacePage() {
         canVerify={canVerify}
         isVerifying={isVerifying}
         verifyDisabledReason={verifyDisabledReason}
+        onVerifyUnavailable={handleVerifyUnavailable}
         canUndo={firmwareHistory?.canUndo ?? false}
         canRedo={firmwareHistory?.canRedo ?? false}
         onUndo={handleUndoFix}
@@ -1564,7 +1655,9 @@ export default function WorkspacePage() {
       <Sheet open={mobileSidebarOpen} onOpenChange={setMobileSidebarOpen}>
         <SheetContent
           side="left"
-          className="w-80 p-0 bg-background/95 backdrop-blur-2xl border-border/60"
+          className="w-[85vw] max-w-80 p-0 bg-background/95 backdrop-blur-2xl border-border/60"
+          // Don't auto-focus the first control: on touch screens that pops its tooltip open.
+          onOpenAutoFocus={(event) => event.preventDefault()}
         >
           <SheetHeader className="sr-only">
             <SheetTitle>Project Files &amp; Sessions</SheetTitle>
@@ -1761,6 +1854,7 @@ export default function WorkspacePage() {
                       onCompilerChange={setCompilerOutput}
                       verifyDiagnostics={verifyDiagnostics}
                       verifySummary={verifySummary}
+                      verifyRanInBrowser={verifyRanInBrowser}
                       serialLogs={serialLogs}
                       onSerialChange={setSerialLogs}
                       serialLogSources={serialLogSources}

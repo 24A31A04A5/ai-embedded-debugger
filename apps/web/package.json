@@ -3,12 +3,13 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
+    "dev": "node scripts/fetch-avr-toolchain.mjs && next dev",
+    "build": "node scripts/fetch-avr-toolchain.mjs && next build",
     "start": "next start",
     "lint": "next lint",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "toolchain:avr": "node scripts/fetch-avr-toolchain.mjs"
   },
   "dependencies": {
     "@clerk/nextjs": "^7.7.6",

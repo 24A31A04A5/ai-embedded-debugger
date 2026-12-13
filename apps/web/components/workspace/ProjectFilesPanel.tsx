@@ -157,7 +157,7 @@ export function ProjectFilesPanel({
             Hide
           </Button>
         ) : (
-          <span className="text-[10px] font-mono text-muted-foreground/50">IDE</span>
+          <span className="hidden text-[10px] font-mono text-muted-foreground/50 lg:inline">IDE</span>
         )}
       </div>
 
@@ -351,7 +351,7 @@ export function ProjectFilesPanel({
                       <TooltipTrigger asChild>
                         <button
                           type="button"
-                          className="ml-auto flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground/40 hover:text-destructive hover:bg-destructive/10 opacity-0 group-hover:opacity-100 transition-all duration-150 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-destructive/50"
+                          className="ml-auto flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground/40 hover:text-destructive hover:bg-destructive/10 opacity-0 group-hover:opacity-100 pointer-coarse:h-9 pointer-coarse:w-9 pointer-coarse:opacity-100 transition-all duration-150 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-destructive/50"
                           onClick={(e) => {
                             e.stopPropagation();
                             onDeleteFile(f.id);
@@ -450,7 +450,7 @@ export function ProjectFilesPanel({
                     <TooltipTrigger asChild>
                       <button
                         type="button"
-                        className="ml-auto flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground/40 hover:text-[var(--color-error-red)] hover:bg-[var(--color-error-red)]/10 opacity-0 group-hover:opacity-100 transition-all duration-150 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-error-red)]/50"
+                        className="ml-auto flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground/40 hover:text-[var(--color-error-red)] hover:bg-[var(--color-error-red)]/10 opacity-0 group-hover:opacity-100 pointer-coarse:h-9 pointer-coarse:w-9 pointer-coarse:opacity-100 transition-all duration-150 focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[var(--color-error-red)]/50"
                         onClick={(e) => {
                           e.stopPropagation();
                           onDeleteSession(s.id);

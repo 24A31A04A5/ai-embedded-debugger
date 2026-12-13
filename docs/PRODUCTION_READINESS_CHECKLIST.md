@@ -50,7 +50,7 @@ This document tracks the readiness of the AI Embedded Debugging Platform for pro
 
 ### Optional but Recommended
 - [ ] `LOG_LEVEL=INFO` or `WARNING` - Appropriate production logging level
-- [ ] `STORAGE_BACKEND=s3` - For production file storage (with S3 credentials)
+- [ ] `STORAGE_BACKEND=postgres` (zero-cost, bounded: 1 MB per file, 150 MB total by default; needs migration 007) or `STORAGE_BACKEND=s3` (with S3 credentials). Never `local` on hosts without a persistent disk.
 - [ ] `S3_ENDPOINT_URL`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_BUCKET_NAME`, `S3_REGION` - S3 configuration
 - [ ] `DATABASE_POOL_SIZE`, `DATABASE_MAX_OVERFLOW`, `DATABASE_POOL_RECYCLE` - Tuned for production load
 

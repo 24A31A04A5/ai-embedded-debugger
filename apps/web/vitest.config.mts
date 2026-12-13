@@ -18,6 +18,7 @@ export default defineConfig({
       "components/ai/**/*.test.tsx",
       "components/workspace/**/*.test.tsx",
       "lib/api-client.test.tsx",
+      "lib/browser-verify/**/*.test.ts",
       "lib/serial-service.connection.test.ts",
     ],
     testTimeout: 10000,

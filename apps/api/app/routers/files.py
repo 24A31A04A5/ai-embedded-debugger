@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,6 +24,8 @@ from app.schemas.file import (
     ProjectFileUpdateRequest,
 )
 from app.services.storage import BaseStorageService, get_storage_service
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/projects", tags=["files"])
 
@@ -56,6 +59,14 @@ def get_project_for_user(
             detail="Project not found",
         )
     return project
+
+
+def _discard_object(storage: BaseStorageService, storage_key: str) -> None:
+    """Best-effort removal of an object whose metadata row was not (or is no longer) kept."""
+    try:
+        storage.delete_file(storage_key)
+    except Exception:  # noqa: BLE001 - cleanup must never mask the original outcome
+        logger.warning("Could not remove storage object during cleanup", exc_info=True)
 
 
 @router.post(
@@ -148,7 +159,12 @@ async def upload_project_file(
         updated_at=now,
     )
     db.add(db_file)
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        _discard_object(storage, storage_key)
+        raise
     db.refresh(db_file)
 
     from app.schemas.analytics import AnalyticsEventType
@@ -312,11 +328,6 @@ def update_project_file(
         data=content_bytes,
         content_type="text/plain; charset=utf-8",
     )
-    if new_storage_key != old_storage_key:
-        try:
-            storage.delete_file(old_storage_key)
-        except FileNotFoundError:
-            pass
 
     db_file.filename = new_filename
     db_file.file_type = new_file_type
@@ -324,8 +335,18 @@ def update_project_file(
     db_file.checksum = hashlib.sha256(content_bytes).hexdigest()
     db_file.storage_key = new_storage_key
     db_file.updated_at = datetime.now(UTC)
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        db.rollback()
+        # A rename wrote a new object; drop it so metadata keeps pointing at the old bytes.
+        if new_storage_key != old_storage_key:
+            _discard_object(storage, new_storage_key)
+        raise
     db.refresh(db_file)
+    # Only remove the old object once metadata durably points at the new one.
+    if new_storage_key != old_storage_key:
+        _discard_object(storage, old_storage_key)
 
     res = ProjectFileResponse.model_validate(db_file)
     res.download_url = storage.get_download_url(new_storage_key)

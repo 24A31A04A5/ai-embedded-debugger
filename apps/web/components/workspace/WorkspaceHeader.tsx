@@ -92,6 +92,8 @@ interface WorkspaceHeaderProps {
   onDownload?: () => void;
   canDownload?: boolean;
   onVerify?: () => void;
+  /** Called when the disabled Verify button is tapped, so touch users still see the reason. */
+  onVerifyUnavailable?: () => void;
   canVerify?: boolean;
   isVerifying?: boolean;
   verifyDisabledReason?: string;
@@ -113,10 +115,10 @@ interface WorkspaceHeaderProps {
 }
 
 const gloss =
-  "h-8 rounded-lg border border-border bg-[linear-gradient(180deg,var(--ide-gloss-top),var(--ide-gloss-bottom))] px-2.5 text-xs font-medium text-foreground shadow-[inset_0_1px_0_var(--ide-gloss-highlight),0_1px_2px_oklch(0_0_0/0.06)] transition-all duration-150 hover:-translate-y-px hover:shadow-[inset_0_1px_0_var(--ide-gloss-highlight),0_4px_10px_oklch(0_0_0/0.08)] active:translate-y-0 active:scale-[0.98]";
+  "h-8 shrink-0 max-md:h-10 max-md:min-w-10 rounded-lg border border-border bg-[linear-gradient(180deg,var(--ide-gloss-top),var(--ide-gloss-bottom))] px-2.5 text-xs font-medium text-foreground shadow-[inset_0_1px_0_var(--ide-gloss-highlight),0_1px_2px_oklch(0_0_0/0.06)] transition-all duration-150 hover:-translate-y-px hover:shadow-[inset_0_1px_0_var(--ide-gloss-highlight),0_4px_10px_oklch(0_0_0/0.08)] active:translate-y-0 active:scale-[0.98]";
 
 const solid =
-  "h-8 rounded-lg border border-foreground/20 bg-[linear-gradient(180deg,var(--ide-solid-top),var(--ide-solid-bottom))] px-2.5 text-xs font-semibold text-[var(--ide-solid-fg)] shadow-[inset_0_1px_0_oklch(1_0_0/0.16),0_1px_2px_oklch(0_0_0/0.18)] transition-all duration-150 hover:-translate-y-px hover:brightness-110 active:translate-y-0 active:scale-[0.98]";
+  "h-8 shrink-0 max-md:h-10 max-md:min-w-10 rounded-lg border border-foreground/20 bg-[linear-gradient(180deg,var(--ide-solid-top),var(--ide-solid-bottom))] px-2.5 text-xs font-semibold text-[var(--ide-solid-fg)] shadow-[inset_0_1px_0_oklch(1_0_0/0.16),0_1px_2px_oklch(0_0_0/0.18)] transition-all duration-150 hover:-translate-y-px hover:brightness-110 active:translate-y-0 active:scale-[0.98]";
 
 function portLabel(serialConnection?: SerialConnectionState) {
   const info = serialConnection?.info;
@@ -157,6 +159,7 @@ export function WorkspaceHeader({
   onDownload,
   canDownload = false,
   onVerify,
+  onVerifyUnavailable,
   canVerify = false,
   isVerifying = false,
   verifyDisabledReason,
@@ -188,11 +191,11 @@ export function WorkspaceHeader({
 
   return (
     <header className="relative z-20 shrink-0 border-b border-border bg-background">
-      <div className="flex h-10 min-w-0 items-center gap-1.5 px-2">
+      <div className="flex h-10 min-w-0 items-center gap-1.5 px-2 max-md:h-12">
         <Button
           variant="ghost"
           size="icon"
-          className="h-7 w-7 lg:hidden"
+          className="h-7 w-7 max-md:h-10 max-md:w-10 lg:hidden"
           onClick={onToggleMobileSidebar}
           aria-label={mobileSidebarOpen ? "Close file explorer" : "Open file explorer"}
         >
@@ -210,13 +213,13 @@ export function WorkspaceHeader({
 
         <Link href="/" className="flex shrink-0 items-center gap-2 pr-1" aria-label="EmbedIQ home">
           <BrandLogo priority sizes="28px" className="h-6 w-6 object-contain" />
-          <span className="text-sm font-semibold tracking-tight">EmbedIQ</span>
+          <span className="hidden text-sm font-semibold tracking-tight sm:inline">EmbedIQ</span>
           <span className="hidden text-xs text-muted-foreground xl:inline">Embedded IDE</span>
         </Link>
 
-        <Menubar className="h-8 min-w-0 border-0 bg-transparent p-0 shadow-none">
+        <Menubar className="h-8 min-w-0 flex-1 overflow-x-auto border-0 bg-transparent p-0 shadow-none [scrollbar-width:none] sm:flex-none [&::-webkit-scrollbar]:hidden">
           <MenubarMenu>
-            <MenubarTrigger className="h-7 px-2 text-xs">File</MenubarTrigger>
+            <MenubarTrigger className="h-7 shrink-0 px-2 text-xs max-md:h-10 max-md:px-3">File</MenubarTrigger>
             <MenubarContent>
               <MenubarItem onSelect={() => onCreateProject?.()}>
                 <Plus />
@@ -252,7 +255,7 @@ export function WorkspaceHeader({
             </MenubarContent>
           </MenubarMenu>
           <MenubarMenu>
-            <MenubarTrigger className="h-7 px-2 text-xs">Edit</MenubarTrigger>
+            <MenubarTrigger className="h-7 shrink-0 px-2 text-xs max-md:h-10 max-md:px-3">Edit</MenubarTrigger>
             <MenubarContent>
               <MenubarItem disabled={!canUndo} onSelect={() => onUndo?.()}>
                 Undo
@@ -263,7 +266,7 @@ export function WorkspaceHeader({
             </MenubarContent>
           </MenubarMenu>
           <MenubarMenu>
-            <MenubarTrigger className="h-7 px-2 text-xs">Sketch</MenubarTrigger>
+            <MenubarTrigger className="h-7 shrink-0 px-2 text-xs max-md:h-10 max-md:px-3">Sketch</MenubarTrigger>
             <MenubarContent>
               <MenubarItem
                 disabled={!canVerify || isVerifying}
@@ -277,7 +280,7 @@ export function WorkspaceHeader({
             </MenubarContent>
           </MenubarMenu>
           <MenubarMenu>
-            <MenubarTrigger className="h-7 px-2 text-xs">Tools</MenubarTrigger>
+            <MenubarTrigger className="h-7 shrink-0 px-2 text-xs max-md:h-10 max-md:px-3">Tools</MenubarTrigger>
             <MenubarContent>
               <MenubarItem
                 disabled={!canAnalyze || isAnalyzing}
@@ -303,7 +306,7 @@ export function WorkspaceHeader({
             </MenubarContent>
           </MenubarMenu>
           <MenubarMenu>
-            <MenubarTrigger className="h-7 px-2 text-xs">Help</MenubarTrigger>
+            <MenubarTrigger className="h-7 shrink-0 px-2 text-xs max-md:h-10 max-md:px-3">Help</MenubarTrigger>
             <MenubarContent>
               <MenubarItem onSelect={onOpenVoiceMode}>Voice mode</MenubarItem>
               <MenubarItem disabled>
@@ -317,7 +320,7 @@ export function WorkspaceHeader({
           {projects.length > 0 ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="ghost" size="sm" className="h-7 max-w-[9rem] gap-1 px-2 text-xs">
+                <Button variant="ghost" size="sm" className="h-7 max-w-[7rem] shrink-0 gap-1 px-2 text-xs max-md:h-10 sm:max-w-[9rem]">
                   <FolderOpen className="h-3.5 w-3.5" />
                   <span className="truncate">{activeProject?.name ?? "Project"}</span>
                   <ChevronDown className="h-3 w-3 text-muted-foreground" />
@@ -353,7 +356,7 @@ export function WorkspaceHeader({
               type="button"
               variant="outline"
               size="sm"
-              className="h-7 gap-1 px-2 text-xs"
+              className="h-7 gap-1 px-2 text-xs max-md:h-10 max-md:min-w-10"
               onClick={onCreateProject}
               aria-label="New Project"
             >
@@ -384,23 +387,26 @@ export function WorkspaceHeader({
           <UserButton
             appearance={{
               elements: {
-                avatarBox: "h-7 w-7 rounded-lg ring-1 ring-border",
+                avatarBox: "h-7 w-7 max-md:h-10 max-md:w-10 rounded-lg ring-1 ring-border",
               },
             }}
           />
         </div>
       </div>
 
-      <div className="flex h-11 min-w-0 items-center gap-1.5 border-t border-border/70 px-2">
+      <div className="flex h-11 min-w-0 items-center gap-1.5 overflow-x-auto max-md:h-12 border-t border-border/70 px-2 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <Tooltip>
           <TooltipTrigger asChild>
             <span className="inline-flex">
               <Button
                 type="button"
                 variant="ghost"
-                className={solid}
-                disabled={!canVerify || isVerifying}
-                onClick={onVerify}
+                className={`${solid} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+                disabled={isVerifying}
+                // aria-disabled (not disabled) keeps the button tappable, so touch users can
+                // learn why Verify is unavailable instead of hitting a dead button.
+                aria-disabled={!canVerify || undefined}
+                onClick={canVerify ? onVerify : onVerifyUnavailable}
                 aria-label={canVerify ? "Verify code with compiler" : "Verify (unavailable)"}
               >
                 {isVerifying ? (
