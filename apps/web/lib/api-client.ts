@@ -296,17 +296,32 @@ export interface StreamingDebugClient {
   cancel: () => void;
 }
 
+/**
+ * Clerk returns a null token until its client has loaded the session (for example on a
+ * direct page refresh). Sending the request anyway yields a 401 that callers would read as
+ * an empty account, so fail fast with a retryable error instead.
+ */
+function requireToken(token: string | null): string {
+  if (!token) {
+    throw new ApiError(
+      "Your session is still loading. Please try again in a moment.",
+      401,
+      "AUTH_NOT_READY",
+      true
+    );
+  }
+  return token;
+}
+
 export function useApiClient() {
   const { getToken } = useAuth();
 
   const fetchWithAuth = useCallback(
     async (endpoint: string, options: RequestInit = {}) => {
-      const token = await getToken();
+      const token = requireToken(await getToken());
 
       const headers = new Headers(options.headers);
-      if (token) {
-        headers.set("Authorization", `Bearer ${token}`);
-      }
+      headers.set("Authorization", `Bearer ${token}`);
       headers.set("Content-Type", "application/json");
 
       const response = await fetchWithNetworkErrors(`${API_URL}${endpoint}`, {
@@ -329,12 +344,10 @@ export function useApiClient() {
   /** Fetch without auto-setting Content-Type (for FormData uploads). */
   const fetchRawAuth = useCallback(
     async (endpoint: string, options: RequestInit = {}) => {
-      const token = await getToken();
+      const token = requireToken(await getToken());
 
       const headers = new Headers(options.headers);
-      if (token) {
-        headers.set("Authorization", `Bearer ${token}`);
-      }
+      headers.set("Authorization", `Bearer ${token}`);
       // Do NOT set Content-Type — browser will set it with multipart boundary
 
       const response = await fetchWithNetworkErrors(`${API_URL}${endpoint}`, {
