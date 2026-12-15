@@ -4,6 +4,7 @@
 export const dynamic = "force-dynamic";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useAuth } from "@clerk/nextjs";
 import type { ImperativePanelHandle } from "react-resizable-panels";
 import { AlertCircle, CheckCircle2, FolderOpen, Plus, X } from "lucide-react";
 
@@ -119,6 +120,17 @@ function Toast({
 const STORAGE_PROJECT_KEY = "embediq.activeProjectId";
 const STORAGE_BOARD_KEY = "embediq.selectedBoard";
 const fileStorageKey = (projectId: string) => `embediq.activeFileId.${projectId}`;
+const PROJECT_LOAD_RETRY_DELAYS_MS = [500, 1500, 3000];
+
+/** Temporary failures (auth still loading, network, 401 during token refresh, 5xx) are retried. */
+function isTransientLoadError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const err = error as { status?: unknown; code?: unknown; retryable?: unknown };
+  if (err.retryable === true || err.code === "AUTH_NOT_READY") return true;
+  const status = typeof err.status === "number" ? err.status : undefined;
+  return status === 0 || status === 401 || (status !== undefined && status >= 500);
+}
+
 const VERIFIABLE_EXTENSIONS = [".ino", ".c", ".cpp", ".cc", ".cxx", ".h", ".hpp"];
 
 export default function WorkspacePage() {
@@ -135,6 +147,10 @@ export default function WorkspacePage() {
 
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
+  const [projectsLoadError, setProjectsLoadError] = useState<string | null>(null);
+  const [projectsReloadKey, setProjectsReloadKey] = useState(0);
+  const { isLoaded: authLoaded, isSignedIn, userId } = useAuth();
+  const loadedUserIdRef = useRef<string | null>(null);
   const [createProjectDialogOpen, setCreateProjectDialogOpen] = useState(false);
 
   // Active Project Content State
@@ -266,7 +282,10 @@ export default function WorkspacePage() {
   });
 
   // Use history when we have a filename, otherwise use empty default
-  const firmwareHistory = activeFileName ? defaultHistory : null;
+  // The editor always edits a buffer: an opened/saved file, or an untitled draft the user
+  // typed or pasted. Without this, edits to an untitled buffer were dropped, so Analyze stayed
+  // disabled even though Monaco showed the code.
+  const firmwareHistory = defaultHistory;
   const setEditorCode = defaultHistory.setCode;
   const setEditorCodeRef = useRef(setEditorCode);
   setEditorCodeRef.current = setEditorCode;
@@ -285,11 +304,36 @@ export default function WorkspacePage() {
       // Ignore storage access failures in private/test environments
     }
 
-    api.getVerifyCapabilities?.().then(setVerifyCapabilities).catch(() => null);
+  }, []);
 
-    async function loadProjects() {
+  // Load projects only once Clerk has resolved the session. On a direct refresh of /workspace
+  // the Clerk client is still loading and getToken() returns null; requesting then would 401
+  // and render an empty account. Temporary failures are retried and never clear valid state.
+  useEffect(() => {
+    if (!authLoaded || !isSignedIn || !userId) {
+      setLoading(true);
+      return;
+    }
+    const currentUserId: string = userId;
+
+    if (loadedUserIdRef.current !== null && loadedUserIdRef.current !== currentUserId) {
+      // A different account signed in: never show the previous account's data.
+      setProjects([]);
+    }
+
+    let cancelled = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    setLoading(true);
+    setProjectsLoadError(null);
+
+    api.getVerifyCapabilities?.().then((caps) => {
+      if (!cancelled) setVerifyCapabilities(caps);
+    }).catch(() => null);
+
+    async function loadProjects(attempt = 0) {
       try {
         const data = (await api.getProjects()) as Project[];
+        if (cancelled) return;
         if (data.length > 0) {
           let savedProjectId: string | null = null;
           try {
@@ -305,15 +349,33 @@ export default function WorkspacePage() {
             project.active = project.id === targetId;
           }
         }
+        loadedUserIdRef.current = currentUserId;
         setProjects(data);
+        setLoading(false);
       } catch (e) {
+        if (cancelled) return;
+        if (isTransientLoadError(e) && attempt < PROJECT_LOAD_RETRY_DELAYS_MS.length) {
+          retryTimer = setTimeout(() => {
+            void loadProjects(attempt + 1);
+          }, PROJECT_LOAD_RETRY_DELAYS_MS[attempt]);
+          return;
+        }
         console.error("Failed to load projects", e);
-      } finally {
+        // Keep whatever valid state we already had; show an error instead of an empty account.
+        setProjectsLoadError(
+          e instanceof Error && e.message
+            ? e.message
+            : "Could not load your projects."
+        );
         setLoading(false);
       }
     }
-    loadProjects();
-  }, [api]);
+    void loadProjects();
+    return () => {
+      cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
+  }, [api, authLoaded, isSignedIn, userId, projectsReloadKey]);
 
   const resetVerifyState = useCallback(() => {
     verifyRunIdRef.current += 1;
@@ -623,12 +685,12 @@ export default function WorkspacePage() {
 
         if (uploaded.file_type === "code") {
           const hasUnsavedChanges =
-            Boolean(activeFileName) &&
+            (Boolean(activeFileName) || Boolean(firmwareCode.trim())) &&
             firmwareCode !== originalCodeRef.current;
           if (
             hasUnsavedChanges &&
             !window.confirm(
-              `Open ${uploaded.filename}? Unsaved changes in ${activeFileName} will be lost.`
+              `Open ${uploaded.filename}? Unsaved changes in ${activeFileName ?? "the untitled draft"} will be lost.`
             )
           ) {
             showToast(
@@ -703,12 +765,12 @@ export default function WorkspacePage() {
 
         if (metadata.file_type === "code") {
           const hasUnsavedChanges =
-            Boolean(activeFileName) &&
+            (Boolean(activeFileName) || Boolean(firmwareCode.trim())) &&
             firmwareCode !== originalCodeRef.current;
           if (
             hasUnsavedChanges &&
             !window.confirm(
-              `Open ${metadata.filename}? Unsaved changes in ${activeFileName} will be lost.`
+              `Open ${metadata.filename}? Unsaved changes in ${activeFileName ?? "the untitled draft"} will be lost.`
             )
           ) {
             return false;
@@ -983,7 +1045,7 @@ export default function WorkspacePage() {
   const analyzeDisabledReason = !activeProject
     ? "Select or create a project before analyzing."
     : !hasAnalysisInput
-      ? "Open a source file or add compiler output or serial logs."
+      ? "Type or paste code, open a source file, or add compiler output or serial logs."
       : undefined;
 
   // Helper: Check if diagnosis has fix suggestions
@@ -1723,7 +1785,29 @@ export default function WorkspacePage() {
           </aside>
         )}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        {!activeProject && !loading ? (
+        {!activeProject && loading ? (
+          <div
+            className="flex flex-1 items-center justify-center p-6 text-xs text-muted-foreground"
+            role="status"
+            aria-live="polite"
+          >
+            Loading your workspace…
+          </div>
+        ) : !activeProject && projectsLoadError ? (
+          <div className="flex flex-col flex-1 items-center justify-center p-6 text-center" role="alert">
+            <AlertCircle className="mb-3 h-6 w-6 text-muted-foreground" />
+            <h2 className="text-base font-semibold text-foreground">Couldn&apos;t load your projects</h2>
+            <p className="text-xs text-muted-foreground mt-1 max-w-xs">{projectsLoadError}</p>
+            <Button
+              variant="outline"
+              size="sm"
+              className="mt-4 text-xs"
+              onClick={() => setProjectsReloadKey((key) => key + 1)}
+            >
+              Retry
+            </Button>
+          </div>
+        ) : !activeProject ? (
           <div className="flex flex-col flex-1 items-center justify-center p-6 text-center">
             <div className="flex h-14 w-14 items-center justify-center rounded-xl border border-border/60 bg-card/60 text-muted-foreground shadow-sm mb-3">
               <FolderOpen className="h-6 w-6" />

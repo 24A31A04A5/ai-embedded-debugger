@@ -23,6 +23,18 @@ const mocks = vi.hoisted(() => ({
   submitFeedback: vi.fn(),
 }));
 
+const authState = vi.hoisted(() => ({
+  current: { isLoaded: true, isSignedIn: true, userId: "user-1" } as {
+    isLoaded: boolean;
+    isSignedIn: boolean | undefined;
+    userId: string | null;
+  },
+}));
+
+vi.mock("@clerk/nextjs", () => ({
+  useAuth: () => authState.current,
+}));
+
 vi.mock("@/lib/api-client", () => ({
   useApiClient: () => mocks,
 }));
@@ -338,6 +350,7 @@ function makeFile(name = "sketch.ino", content = "void setup() {}") {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  authState.current = { isLoaded: true, isSignedIn: true, userId: "user-1" };
   window.localStorage.clear();
   vi.stubGlobal(
     "matchMedia",
@@ -857,5 +870,118 @@ describe("Workspace upload and Analyze flow", () => {
     });
     expect(window.localStorage.getItem("embediq.activeProjectId")).toBeNull();
     expect(window.localStorage.getItem(`embediq.activeFileId.${project.id}`)).toBeNull();
+  });
+});
+
+describe("Manual editing without an uploaded file", () => {
+  it("enables Analyze for code typed or pasted into an untitled editor", async () => {
+    render(<WorkspacePage />);
+    const editor = await screen.findByRole("textbox", { name: "Monaco Editor" });
+    const analyzeButton = screen.getByRole("button", { name: "Analyze editor" });
+    expect((analyzeButton as HTMLButtonElement).disabled).toBe(true);
+
+    fireEvent.change(editor, { target: { value: "void setup() { Serial.begin(9600); }" } });
+
+    expect((editor as HTMLTextAreaElement).value).toBe("void setup() { Serial.begin(9600); }");
+    expect((analyzeButton as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(analyzeButton);
+    await waitFor(() => expect(mocks.createSession).toHaveBeenCalledOnce());
+    expect(mocks.createSession.mock.calls[0][1]).toBe("void setup() { Serial.begin(9600); }");
+    expect(mocks.uploadFile).not.toHaveBeenCalled();
+  });
+
+  it("asks before replacing an unsaved untitled draft with an opened file", async () => {
+    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
+    render(<WorkspacePage />);
+    const editor = await screen.findByRole("textbox", { name: "Monaco Editor" });
+    fireEvent.change(editor, { target: { value: "int draft = 1;" } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Open file explorer" }));
+    fireEvent.change(screen.getByLabelText("Upload source file"), {
+      target: { files: [makeFile()] },
+    });
+
+    await waitFor(() => expect(confirmSpy).toHaveBeenCalled());
+    expect((screen.getByRole("textbox", { name: "Monaco Editor" }) as HTMLTextAreaElement).value).toBe(
+      "int draft = 1;"
+    );
+  });
+});
+
+describe("Direct /workspace refresh", () => {
+  it("waits for Clerk before requesting projects, then restores the active project and file", async () => {
+    authState.current = { isLoaded: false, isSignedIn: undefined, userId: null };
+    window.localStorage.setItem("embediq.activeProjectId", project.id);
+    window.localStorage.setItem(`embediq.activeFileId.${project.id}`, uploadedFile.id);
+    mocks.listFiles.mockResolvedValue([uploadedFile]);
+
+    const view = render(<WorkspacePage />);
+    expect(await screen.findByText("Loading your workspace…")).toBeTruthy();
+    expect(mocks.getProjects).not.toHaveBeenCalled();
+    expect(screen.queryByText("No Project Selected")).toBeNull();
+
+    authState.current = { isLoaded: true, isSignedIn: true, userId: "user-1" };
+    view.rerender(<WorkspacePage />);
+
+    await waitFor(() => expect(mocks.getProjects).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(screen.getByTestId("active-project-name").textContent).toBe(project.name)
+    );
+    await waitFor(() =>
+      expect((screen.getByRole("textbox", { name: "Monaco Editor" }) as HTMLTextAreaElement).value).toBe(
+        "void setup() {}"
+      )
+    );
+    expect(mocks.getFileContent).toHaveBeenCalledWith(project.id, uploadedFile.id);
+  });
+
+  it("retries a temporary auth/network failure instead of showing an empty account", async () => {
+    mocks.getProjects
+      .mockRejectedValueOnce(Object.assign(new Error("Your session is still loading."), {
+        status: 401,
+        code: "AUTH_NOT_READY",
+        retryable: true,
+      }))
+      .mockResolvedValueOnce([project]);
+
+    render(<WorkspacePage />);
+
+    expect(screen.queryByText("No Project Selected")).toBeNull();
+    await waitFor(() => expect(mocks.getProjects).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    await waitFor(() =>
+      expect(screen.getByTestId("active-project-name").textContent).toBe(project.name)
+    );
+  });
+
+  it("shows a retryable error, not an empty account, when projects cannot be loaded", async () => {
+    mocks.getProjects
+      .mockRejectedValueOnce(Object.assign(new Error("Forbidden"), { status: 403 }))
+      .mockResolvedValueOnce([project]);
+
+    render(<WorkspacePage />);
+
+    expect(await screen.findByText("Couldn't load your projects")).toBeTruthy();
+    expect(screen.queryByText("No Project Selected")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("active-project-name").textContent).toBe(project.name)
+    );
+  });
+
+  it("does not show the previous account's projects after a different user signs in", async () => {
+    const view = render(<WorkspacePage />);
+    await waitFor(() =>
+      expect(screen.getByTestId("active-project-name").textContent).toBe(project.name)
+    );
+
+    authState.current = { isLoaded: true, isSignedIn: false, userId: null };
+    view.rerender(<WorkspacePage />);
+    mocks.getProjects.mockResolvedValueOnce([]);
+    authState.current = { isLoaded: true, isSignedIn: true, userId: "user-2" };
+    view.rerender(<WorkspacePage />);
+
+    await waitFor(() => expect(mocks.getProjects).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByText("No Project Selected")).toBeTruthy());
+    expect(screen.getByTestId("active-project-name").textContent).toBe("");
   });
 });

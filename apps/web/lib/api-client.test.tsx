@@ -206,3 +206,21 @@ describe("useApiClient analysis workflow", () => {
     expect(onComplete).not.toHaveBeenCalled();
   });
 });
+
+describe("useApiClient auth readiness", () => {
+  it("never sends an unauthenticated request while Clerk has no session token", async () => {
+    getTokenMock.mockReset().mockResolvedValue(null);
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    const { result } = renderHook(() => useApiClient());
+
+    await expect(result.current.getProjects()).rejects.toMatchObject({
+      status: 401,
+      code: "AUTH_NOT_READY",
+      retryable: true,
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
+  });
+});
+

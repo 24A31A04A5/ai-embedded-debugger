@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import MonacoEditor, { type BeforeMount, type OnMount } from "@monaco-editor/react";
 import { useTheme } from "next-themes";
+import { useAuth } from "@clerk/nextjs";
 
 interface CodeEditorProps {
   value: string;
@@ -83,6 +84,16 @@ const MONACO_OPTIONS = {
 
 let themesRegistered = false;
 
+/**
+ * Monaco is loaded through an AMD loader that defines a global `define` with `define.amd`.
+ * Clerk's browser bundle is UMD: if it executes after that loader, it registers itself as an
+ * AMD module instead of setting `window.Clerk`, so Clerk never loads. On a direct refresh of
+ * /workspace that left the user without a session (no avatar, no projects, no files). Mount
+ * Monaco only after Clerk has loaded; the fallback timeout keeps the editor usable if Clerk
+ * itself cannot load.
+ */
+const CLERK_WAIT_FALLBACK_MS = 15000;
+
 const registerEmbedIQThemes: BeforeMount = (monaco) => {
   if (themesRegistered) return;
   themesRegistered = true;
@@ -148,10 +159,18 @@ export function CodeEditor({
   const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
   const [mounted, setMounted] = useState(false);
   const { resolvedTheme } = useTheme();
+  const { isLoaded: clerkLoaded } = useAuth();
+  const [clerkWaitExpired, setClerkWaitExpired] = useState(false);
 
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    if (clerkLoaded) return;
+    const timer = setTimeout(() => setClerkWaitExpired(true), CLERK_WAIT_FALLBACK_MS);
+    return () => clearTimeout(timer);
+  }, [clerkLoaded]);
 
   const handleEditorDidMount: OnMount = (editor) => {
     editorRef.current = editor;
@@ -168,7 +187,7 @@ export function CodeEditor({
     "var(--font-geist-mono), 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace";
   const monacoTheme = resolvedTheme === "dark" ? "embediq-dark" : "embediq-light";
 
-  if (!mounted) {
+  if (!mounted || (!clerkLoaded && !clerkWaitExpired)) {
     return (
       <div className="relative flex-1 w-full min-h-0 overflow-hidden bg-background font-mono text-[13px] leading-6">
         <div className="absolute inset-0 flex min-h-0 overflow-hidden">
